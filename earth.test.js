@@ -28,3 +28,51 @@ for(let legacy of [1,2]){
  assert.ok(route(s,earth,home).length)
 }
 console.log('Continuous slopes, chunk edges and previous saves OK')
+
+import {prepare,dispatch,tickCrew,crewStatus,shift} from './workers.js'
+import {tracker,zoomMax} from './camera.js'
+import {PerspectiveCamera,Vector3} from 'three'
+{
+ const s={...home,pop:15,tool:0,rooms:{'0,0':'hall'}}
+ upgrade(s)
+ prepare(s)
+ assert.equal(s.crew,1)
+ s.crew=4;prepare(s)
+ assert.equal(s.crew,3)
+ const {earth,nearby}=terrain(s,flat)
+ const carve=(...a)=>{nearby(...a);return earth.carve(...a)}
+ for(let i=0;i<1100;i++)tickCrew(s,.05,carve)
+ assert.equal(crewStatus(s).done,3)
+ assert.ok(s.workerLength>0)
+ const copy=JSON.parse(JSON.stringify(s))
+ prepare(copy)
+ const loaded=terrain(copy,flat)
+ for(const w of copy.workers){
+  assert.ok(w.marks.length>0)
+  assert.ok(w.marks.every(i=>copy.strokes[i][3]===1.66))
+  assert.ok(route(copy,loaded.earth,w).length)
+ }
+ dispatch(s)
+ assert.ok(s.workers.every(w=>w.remaining===shift))
+ s.crew=0;prepare(s)
+ for(let i=0;i<100;i++)tickCrew(s,.05,carve)
+ assert.ok(s.workers.every(w=>w.remaining===shift))
+}
+{
+ const follow=tracker(),cam=new PerspectiveCamera(54,2,.045,100)
+ const s={...queen,yaw:0,zoom:zoomMax}
+ let clearance=12
+ const air=(x,y,z)=>clearance-(z-s.z)
+ const frame=()=>follow(cam,s,{air},1/60,0,false,0,false)
+ const radius=frame(),pos=cam.position.clone()
+ assert.ok(radius>10)
+ clearance=.52;frame()
+ assert.ok(cam.near>8&&cam.near<radius-.9)
+ assert.ok(pos.distanceTo(cam.position)<.001)
+ const ant=new Vector3(s.x,s.y+.3,s.z).project(cam)
+ assert.ok(Math.abs(ant.y)<.3&&Math.abs(ant.z)<1)
+ clearance=12
+ for(let i=0;i<80;i++)frame()
+ assert.equal(cam.near,.045)
+}
+console.log('Workers, saved galleries, wall clearance and zoom OK')

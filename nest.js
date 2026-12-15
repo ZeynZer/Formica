@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {scene,inside,group,V,mat,dirt,mesh,shade,ball,rod,glow,batch,holes,ground} from './world.js'
+import {scene,inside,viewRange,group,V,mat,dirt,mesh,shade,ball,rod,glow,batch,holes,ground} from './world.js'
 import {net} from './earth.js'
 import {terrain} from './caves.js'
 import {ant} from './ant.js'
@@ -8,6 +8,9 @@ import {distance} from './path.js'
 export const lamp=new T.PointLight(0xffb664,14,9),torch=new T.PointLight(0xffe6c6,8,7)
 export const ambient=new T.HemisphereLight(0xffc099,0x855234,.52)
 const bounce=new T.PointLight(0x57ffef,7,6)
+const shellLight=new T.PointLight(0xff9f58,0,6)
+inside.add(shellLight)
+const contact={value:V()},playerAngle={value:0},shadowStrength={value:1}
 inside.add(lamp,torch,ambient,bounce)
 const queen=ant(inside)
 queen.root.scale.setScalar(1.38)
@@ -16,27 +19,37 @@ queen.root.rotation.y=-2.3
 const earthMat=dirt(1)
 earthMat.side=T.FrontSide
 earthMat.onBeforeCompile=s=>{
+ Object.assign(s.uniforms,{contact,playerAngle,shadowStrength,viewRange})
  s.vertexShader='varying vec3 soilPos,soilNorm;\n'+s.vertexShader.replace('#include <begin_vertex>',`
  #include <begin_vertex>
  soilPos=position;soilNorm=normal;
  `)
- s.fragmentShader='varying vec3 soilPos,soilNorm;\n'+s.fragmentShader.replace('#include <map_fragment>',`
+ s.fragmentShader='uniform float viewRange,playerAngle,shadowStrength; uniform vec3 contact; varying vec3 soilPos,soilNorm;\n'+s.fragmentShader.replace('#include <map_fragment>',`
  vec3 p=soilPos*.29;
  vec3 blend=pow(abs(soilNorm),vec3(5.));
  blend/=max(.001,blend.x+blend.y+blend.z);
  diffuseColor*=texture2D(map,p.zy)*blend.x+texture2D(map,p.xz)*blend.y+texture2D(map,p.xy)*blend.z;
+ // Fine grain and iron-rich bands in the lower layers.
+ vec3 detail=texture2D(map,p.xz*4.8+.28*p.y).rgb;
+ diffuseColor.rgb*=.87+detail*1.35;
  float layer=sin(soilPos.y*3.+.84*sin(.53*soilPos.z)+.6*cos(.42*soilPos.x));
  diffuseColor.rgb*=mix(vec3(.8,.68,.59),vec3(1.,.98,.96),.55+.45*layer);
  diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.62,.85,1.31),smoothstep(10.,28.,-soilPos.y));
  `).replace('#include <normal_fragment_maps>',`
  float h=texture2D(bumpMap,p.zy).r*blend.x+texture2D(bumpMap,p.xz).r*blend.y+texture2D(bumpMap,p.xy).r*blend.z;
- normal=perturbNormalArb(-vViewPosition,normal,vec2(dFdx(h),dFdy(h))*.072,faceDirection);
+ normal=perturbNormalArb(-vViewPosition,normal,vec2(dFdx(h),dFdy(h))*.087,faceDirection);
  `).replace('#include <opaque_fragment>',`
  vec2 q=soilPos.xz;
  float fleck=.5+.24*sin(q.x*3.+sin(q.y*4.))+.16*cos(q.y*2.+q.x)+.14*sin(q.y*6.-q.x*3.);
  outgoingLight*=mix(.52,1.09,smoothstep(.22,.74,fleck));
  float mouth=1.-smoothstep(1.3,2.55,length(vec2(q.x,(q.y+6.6)*.66)));
  outgoingLight*=mix(1.,.07,mouth*smoothstep(-3.,.15,soilPos.y)*(1.-smoothstep(1.2,2.7,soilPos.y)));
+ vec3 toAnt=soilPos-contact;
+ vec2 st=mat2(cos(playerAngle),sin(playerAngle),-sin(playerAngle),cos(playerAngle))*toAnt.xz;
+ float soft=exp(-dot(st*vec2(1.95,1.31),st*vec2(1.95,1.31))-5.*toAnt.y*toAnt.y);
+ outgoingLight*=1.-.73*soft*shadowStrength;
+ outgoingLight*=mix(.67,1.,smoothstep(.15,.83,h));
+ outgoingLight*=mix(1.,.75+.25*smoothstep(-.35,.95,soilNorm.y),smoothstep(.6,4.,-soilPos.y));
  #include <opaque_fragment>
  `)
 }
@@ -81,6 +94,10 @@ function renderBlock(m){
  m.obj.castShadow=false
 }
 export function animateNest(t,s,factor){
+ contact.value.set(s.x,s.y,s.z);playerAngle.value=s.angle
+ shadowStrength.value=.88
+ shellLight.position.set(s.x-1.6*Math.cos(s.yaw),s.y+1.85,s.z+1.6*Math.sin(s.yaw))
+ shellLight.intensity=3.15*factor
  if(holeDirty){
   for(let i=0;i<128*128;i++){
    let x=(i%128-63.5)*20/128,z=((i>>7)-63.5)*20/128
@@ -95,28 +112,32 @@ export function animateNest(t,s,factor){
  }
  queen.root.visible=distance(s,queen.root.position)<15&&earth.air(-1.75,-6.5,-16.8)<0
  queen.animate(t,0,false,0)
- let closest=Infinity
+ let closest=Infinity,source
  for(let o of decor){
   let d=distance(s,o.position)
   o.visible=d<16&&earth.air(o.position.x,o.position.y-.15,o.position.z)<0
-  if(o.visible&&d<closest){
-   closest=d;bounce.position.copy(o.position);bounce.position.y+=.9
+  if(o.visible&&o.userData.light&&d<closest){
+   closest=d;source=o
   }
  }
- bounce.intensity=closest<6?factor*6:0
+ if(source){
+  bounce.position.lerp(source.position,.15);bounce.position.y+=.107
+  bounce.color.lerp(source.userData.light,.12)
+ }
+ bounce.intensity=factor*4.3*Math.max(0,1-closest/7)*(1+.09*Math.sin(t*1.54))
 }
 const egg=new T.SphereGeometry(1,10,7),gold=mat(0xffc440,{emissive:0xff9a22}),blue=mat(0x71fff8,{emissive:0x25d2c3}),lime=mat(0x9eca3c),ivory=mat(0xffe6bf)
 const decor=[]
 function fungi(x,z,i,n,y){
  let h=earth.floor(x,(y??(-6.4*Math.min(1,Math.max(0,(-z-4.6)/7.4))))+1.6,z,3.8)
  if(h===null)return
- const p=group(inside);p.position.set(x,h,z);decor.push(p)
+ const p=group(inside);p.position.set(x,h,z);p.userData.light=new T.Color(i%2?0xff9834:0x36ebe3);decor.push(p)
  for(let j=0;j<n;j++){
  let a=Math.sin(j*31)*.34,b=Math.cos(j*11)*.26,s=.36+.23*Math.cos(j*5+i)
  rod(p,ivory,V(a,-.08,b),V(a,s,b),s*.13)
  ball(p,i%2?gold:blue,a,s,b,s*.42,s*.27,s*.4,egg)
  }
- glow(p,0,.49,0,1.97,i%2?0xff970b:0x16ffe9,.54)
+ glow(p,0,.49,0,2.14,i%2?0xff970b:0x16ffe9,.54)
  batch(p)
 }
 export function furnish(site){

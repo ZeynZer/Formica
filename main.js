@@ -1,15 +1,19 @@
+import {cutaway} from './slice.js'
+import {atlas} from './atlas.js'
+import {prepare,limit,tickCrew,dispatch,crewStatus} from './workers.js'
+import {tracker,zoomMin,zoomMax} from './camera.js'
 import * as T from 'three'
 import {scene,cam,gl,outside,inside,group,V,mat,ball,shade,ground,leaf,leaves,glow,dust,PI,hypot,sin,cos,abs} from './world.js'
 import {ant} from './ant.js'
 import {lamp,torch,ambient,initNest,animateNest,earth,carve,hidden,reveal,furnish} from './nest.js'
-import {sun,skyLight,rim,sky,rays,wind} from './world.js'
+import {viewRange,sun,skyLight,rim,sky,rays,wind} from './world.js'
 import {point,home,queen,distance,asPoint,tuple,round,clamp,upgrade,route,rampPath,LIP} from './path.js'
 import {post} from './post.js'
 const $=s=>document.querySelector(s),txt=(id,value)=>$(id).textContent=value
 const dataKey='formica-1'
 let S={width:1.85,skin:'classic',teams:0,zoom:1,tool:0,gather:0,autoHarvest:false,fast:false,haptic:true,sensitivity:1,time:0,cycle:true,x:0,z:0,under:false,rooms:{'0,0':'hall'},food:24,dew:8,pop:5,harvest:{},sound:true,quality:'Auto',yaw:0,angle:-.43}
 try{Object.assign(S,JSON.parse(localStorage.getItem(dataKey)))}catch{}
-upgrade(S);initNest(S)
+upgrade(S);prepare(S);initNest(S)
 function save(){try{localStorage.setItem(dataKey,JSON.stringify(S))}catch{say('Sauvegarde locale indisponible')}}
 let timer
 function say(s){txt('#toast',s);$('#toast').style.opacity=1;clearTimeout(timer);timer=setTimeout(()=>$('#toast').style.opacity=0,2600)}
@@ -38,12 +42,13 @@ for(let [x,z,dew] of [[1.82,-1.45,1],[-1.42,-2.36,0],[-3.4,1,1],[3.75,1,0],[1,4,
  glow(p,0,.49,0,.12,0xfffdd9,1)
  resources.push({p,x,z,dew})
 }
+hero.root.scale.setScalar(.68)
 hero.skin(S.skin)
 const kinds={tunnel:'Galerie',hall:'Chambre de la reine',nursery:'Nurserie',farm:'Champignonnière',well:'Réserve de nectar'}
 let tunnels,nursery,farm,well,capacity,level,goal,hint
 function update(){
  const list=S.sites.map(o=>o.type),count=k=>list.filter(t=>t===k).length
- tunnels=Math.floor(S.dug/4);nursery=count('nursery');farm=count('farm');well=count('well');capacity=8+12*nursery
+ tunnels=Math.floor((S.dug+S.workerLength)/4);nursery=count('nursery');farm=count('farm');well=count('well');capacity=8+12*nursery
  let points=S.pop+3*tunnels+4*(farm+well+nursery)
  level=1+Math.floor(points/15)
  txt('#level','Niv. '+level);$('#xp').style.width=(points%15)/.15+'%'
@@ -52,7 +57,7 @@ function update(){
  txt('#goal',goal);txt('#hint',hint)
  save()
 }
-let smoothPitch=.39,smoothRadius=4.5
+const follow=tracker()
 const portal=point(0,0,LIP)
 let auto=null,digging=false,run=false,tilt=S.tilt||0,elapsed=0,production=0,orbit=0
 let leg=0,pitchDig=0,nextSound=0,lastBrush=null,fall=0,newSoil=false,vertical=0
@@ -143,6 +148,7 @@ function work(dt,x,z,l){
 }
 const panel=$('#panel'),article=$('article'),icon=id=>'<svg><use href="#'+id+'"/></svg>'
 function view(title,description){
+ panel.classList.remove('atlas')
  if(digging)halt()
  auto=null;reset();txt('h2',title);article.innerHTML=description
  if(!panel.open)panel.showModal()
@@ -187,6 +193,15 @@ function colony(tab='nest'){
  }
  const [a,b]=income()
  if(tab==='roles'){
+ const jobs=crewStatus(S)
+ row('<b>Terrassières</b> · '+jobs.active+' au travail<br>Chaque ouvrière peut creuser 24 cm par mission depuis la chambre de la reine. Elles travaillent en plus de la récolte.')
+ article.insertAdjacentHTML('beforeend','<div class="dispatch"><button id="fewer" aria-label="Retirer une terrassière">−</button><span>'+S.crew+' / '+limit(S)+' affectées</span><button id="more" aria-label="Ajouter une terrassière">+</button></div>')
+ $('#fewer').disabled=!S.crew;$('#more').disabled=S.crew>=limit(S)
+ function assign(n){S.crew+=n;prepare(S);save();colony('roles')}
+ $('#fewer').onclick=()=>assign(-1)
+ $('#more').onclick=()=>assign(1)
+ if(jobs.done)option('Prolonger les galeries terminées','+24 cm',()=>{dispatch(S);save();colony('roles')})
+ if(S.crew)option('Voir les chantiers sur la carte',jobs.length+' cm',map)
  row('<b>Répartition des ouvrières</b><br>Chaque groupe de cinq récolte une ressource toutes les 20 secondes.')
  option('Recruter une ouvrière',cost(4,2),recruit)
  const teams=Math.floor(S.pop/5)
@@ -206,7 +221,7 @@ function colony(tab='nest'){
  furnish(site)}))
  }
  }else{
- row((S.under?(type?kinds[type]:dist(queen)<3.8?'Chambre de la reine':'Sous terre'):'En surface')+'<br>'+Math.floor(S.dug)+' cm creusés · '+(nursery+farm+well)+' aménagements')
+ row((S.under?(type?kinds[type]:dist(queen)<3.8?'Chambre de la reine':'Sous terre'):'En surface')+'<br>'+Math.floor(S.dug+S.workerLength)+' cm creusés · '+(nursery+farm+well)+' aménagements')
  if(S.under&&!type)row('Pour bâtir, cherchez du sol libre à plus de 2,4 cm de profondeur, à distance de la reine et des cultures.')
  }
  option('Creuser librement','→',()=>{panel.close();dig()})
@@ -218,33 +233,8 @@ function income(){
  return [farm*3+Math.floor(S.pop/5)-S.teams,well*2+Math.floor(S.pop/10)+S.teams]
 }
 function map(){
- if(!view('Carte du nid','<p>'+Math.floor(S.dug)+' cm creusés · '+S.found.length+' découvertes</p><canvas width="670" height="408"></canvas><p>Orange · Vous　 Or · Reine　 Vert · Culture<br>Bleu · Galerie naturelle　 Blanc · Tunnel<br>Touchez un passage pour le rejoindre.</p>'))return
- let canvas=$('article canvas'),ctx=canvas.getContext('2d')
- ctx.fillStyle='#100f0a';ctx.fillRect(0,0,670,408)
- let a=[home,...rampPath(),...S.strokes.filter(v=>v.length===4).map(asPoint),...S.steps.map(asPoint),...S.sites]
- for(let i of S.found)a.push(...hidden[i].path)
- let minX=S.x,maxX=S.x,minZ=S.z,maxZ=S.z
- for(let p of a){minX=Math.min(minX,p.x);maxX=Math.max(maxX,p.x);minZ=Math.min(minZ,p.z);maxZ=Math.max(maxZ,p.z)}
- let s=Math.min(598/(maxX-minX+3),338/(maxZ-minZ+3)),x0=335-(minX+maxX)*s/2,z0=204-(minZ+maxZ)*s/2
- function dot(p,r,color){
-  ctx.fillStyle=color;ctx.beginPath();ctx.arc(x0+s*p.x,z0+s*p.z,r,0,2*PI);ctx.fill()
- }
- for(let p of S.strokes)if(p.length>4)dot(asPoint(p),Math.max(1,s*p[3]),'#795335')
- for(let p of a)dot(p,Math.max(3,1.2*s),'#51422f')
- for(let p of a)dot(p,Math.max(1,.51*s),'#e6d5aa')
- for(let i of S.found)for(let p of hidden[i].path)dot(p,Math.max(2,.52*s),'#61d5cf')
- for(let p of S.sites)dot(p,10,p.type==='tunnel'?'#ddd1a9':'#a2de5c')
- dot(queen,12,'#ffc450')
- dot(S,12,'#281309');dot(S,9,'#ff6935')
- canvas.onclick=e=>{
-  let rect=canvas.getBoundingClientRect(),x=((e.clientX-rect.x)*670/rect.width-x0)/s,z=((e.clientY-rect.y)*408/rect.height-z0)/s
-  const score=p=>hypot(p.x-x,p.z-z)+.025*abs(S.y-p.y)
-  let p=a.reduce((q,p)=>score(p)<score(q)?p:q)
-  panel.close();travel(p)
- }
- option('Chambre de la reine','→',()=>{panel.close();travel(queen)})
- if(S.under||onRamp())option('Retour à la surface','↗',()=>{panel.close();surface()})
- option('Gérer la colonie','→',colony)
+ view('Carte du nid','')
+ atlas(S,hidden,kinds,travel,surface,()=>colony('roles'))
 }
 function settings(){
  let savedScroll=panel.open&&$('h2').textContent==='Réglages'?panel.scrollTop:0
@@ -259,7 +249,7 @@ function settings(){
  option('Effets sonores',S.sound?'Activés':'Désactivés',()=>{S.sound=!S.sound;save();settings()})
  option('Qualité graphique',S.quality,()=>{S.quality=({Auto:'Éco','Éco':'Haute',Haute:'Auto'})[S.quality];save();resize();settings()})
  if(document.fullscreenEnabled)option('Plein écran',document.fullscreenElement?'Quitter':'Activer',()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen())
- article.insertAdjacentHTML('beforeend','<p><b>Comment jouer</b><br>Déplacez le joystick ou utilisez ZQSD, WASD ou les flèches. Faites glisser le décor pour tourner la caméra.</p><p>'+icon('run')+' Course · Maj　'+icon('hand')+' Récolte · E</p><p>'+icon('shovel')+' Creuser · Espace. Touchez la terre pour la retirer par petites touches ou maintenez le doigt pour creuser sur place. La pelle permet d’avancer en creusant. Touchez Pause pour vous arrêter. Dirigez avec le joystick ou la caméra. Faites glisser la pente vers le bas ou le haut. Au clavier, utilisez F pour la largeur et les flèches haut et bas pour la pente. Le bouton du nid guide la fourmi vers la surface. Pincez pour zoomer, touchez deux fois le décor pour recentrer. Touchez Colonie pour bâtir et recruter.</p><p><b>Installer le jeu</b><br>Dans le menu du navigateur ou le menu Partager sur iPhone, choisissez « Sur l’écran d’accueil » ou « Installer ».</p>')
+ article.insertAdjacentHTML('beforeend','<p><b>Comment jouer</b><br>Déplacez le joystick ou utilisez ZQSD, WASD ou les flèches. Faites glisser le décor pour tourner la caméra.</p><p>'+icon('run')+' Course · Maj　'+icon('hand')+' Récolte · E</p><p>'+icon('shovel')+' Creuser · Espace. Touchez la terre pour la retirer par petites touches ou maintenez le doigt pour creuser sur place. La pelle permet d’avancer en creusant. Touchez Pause pour vous arrêter. Dirigez avec le joystick ou la caméra. Faites glisser la pente vers le bas ou le haut. Au clavier, utilisez F pour la largeur et les flèches haut et bas pour la pente. Le bouton du nid guide la fourmi vers la surface. Pincez ou utilisez − et + pour régler le zoom. Touchez deux fois le décor pour recentrer. La carte montre vos tunnels, les chantiers orange et les cavités découvertes. Touchez un passage pour le rejoindre. Touchez Colonie pour bâtir et recruter.</p><p><b>Installer le jeu</b><br>Dans le menu du navigateur ou le menu Partager sur iPhone, choisissez « Sur l’écran d’accueil » ou « Installer ».</p>')
  panel.scrollTop=savedScroll
 }
 $('#restore').onclick=()=>document.body.classList.remove('photo')
@@ -302,15 +292,18 @@ joy.onpointermove=stick
 joy.onlostpointercapture=()=>{pad=null;jx=jz=0;$('#stick').style.transform='none'}
 let dragged=false,touchOrigin,pendingTap,biteAt=-5,bite,holdTime
 const fingers=new Map()
-function recenter(){tilt=S.tilt=0;S.yaw=S.angle;S.zoom=1;save()}
+function recenter(){tilt=S.tilt=0;S.yaw=S.angle;save()}
 function pinch(){
  let [a,b]=fingers.values();return hypot(a.clientX-b.clientX,a.clientY-b.clientY)
 }
 function hitSoil(e){
  const ray=V(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2,.4).unproject(cam).sub(cam.position).normalize()
- for(let d=.05;d<17;d+=.095){
+ let inAir=false
+ const cosine=-ray.clone().transformDirection(cam.matrixWorldInverse).z
+ for(let d=cam.near/cosine;d<viewRange.value+6;d+=.065){
   const p=cam.position.clone().addScaledVector(ray,d)
-  if(earth.air(p.x,p.y,p.z)>0)continue
+  if(earth.air(p.x,p.y,p.z)>0){inAir=true;continue}
+  if(!inAir)continue
   if(dist(p)>5.6)return null
   return p
  }
@@ -349,7 +342,7 @@ gl.domElement.onpointermove=e=>{
  orbit=elapsed+4
  let scale=fingers.size===2?pinch():0
  fingers.set(e.pointerId,e)
- if(scale){S.zoom=clamp(S.zoom*scale/Math.max(1,pinch()),.65,1.52);return}
+ if(scale){zoom(scale/Math.max(1,pinch()));return}
  let x=e.clientX-before.clientX,y=e.clientY-before.clientY
  if(hypot(e.clientX-touchOrigin.clientX,e.clientY-touchOrigin.clientY)>5){
   dragged=true;cancelTap()
@@ -369,7 +362,11 @@ gl.domElement.onlostpointercapture=e=>{
   }
  }
 }
-gl.domElement.onwheel=e=>{S.zoom=clamp(S.zoom*Math.exp(e.deltaY*.001),.65,1.52)}
+function zoom(f){S.zoom=clamp(S.zoom*f,zoomMin,zoomMax)}
+gl.domElement.onwheel=e=>{e.preventDefault();zoom(Math.exp(e.deltaY*.0015))}
+$('#zoomIn').onclick=()=>zoom(.8)
+$('#zoomOut').onclick=()=>zoom(1.25)
+$('#center').onclick=recenter
 window.onkeydown=e=>{
  let k=e.key.toLowerCase();if(panel.open)return
  keys[k]=true
@@ -377,6 +374,8 @@ window.onkeydown=e=>{
  if(!e.repeat&&k==='e')$('#collect').click()
  if(!e.repeat&&k==='m')map()
  if(k==='r')recenter()
+ if(k==='-'||k==='_')zoom(1.15)
+ if(k==='+'||k==='=')zoom(1/1.15)
  if(!e.repeat&&k==='f')$('#width').click()
  if(k==='escape'){halt();document.body.classList.remove('photo')}
 }
@@ -457,6 +456,7 @@ function move(dt){
  return speed
 }
 const marker=$('#target'),hand=$('#collect')
+const miners=Array.from({length:3},()=>ant(scene,true))
 const bits=group(scene),grain=new T.IcosahedronGeometry(1,0),clay=mat(0xb2793d)
 for(let i=0;i<26;i++)ball(bits,clay,0,0,0,.03+i%5*.016,.04,.055,grain)
 function frame(dt){
@@ -464,6 +464,7 @@ function frame(dt){
  if(production>=20){
  production=0;let [food,dew]=income();S.food+=food;S.dew+=dew;update()
  }
+ tickCrew(S,dt,carve)
  let speed=move(dt)
  let y=S.y
  lighting(dt,y)
@@ -483,7 +484,7 @@ function frame(dt){
  bits.position.copy(hero.root.position);bits.rotation.copy(hero.root.rotation)
  bits.children.forEach((g,i)=>{
  let f=(elapsed*1.72+i*.314)%1
- g.position.set(sin(i*26)*f*1.25,.04+f*(1-f)*(1.2+i%3),-1.04+f*(.95+i%3))
+ g.position.set(sin(i*26)*f*.91,.06+f*(1-f)*(.9+i%3),-.84+f*(.7+i%3))
  g.rotation.x=elapsed*(i+4)
  })
  }
@@ -498,6 +499,17 @@ function frame(dt){
  n.root.visible=(!S.under||dist(queen)<7)&&earth.air(x,S.under?-6.65:ground(x,z)-.23,z)<0&&!onRamp()&&!digging&&i<Math.min(S.under?3:6,Math.ceil(S.pop/4))&&hypot(x-S.x,z-S.z)>1.1
  n.root.position.set(x,S.under?-6.06:ground(x,z),z);n.root.rotation.y=a;n.root.scale.setScalar(.44);n.animate(elapsed,1,false,dt)
  })
+ miners.forEach((miner,i)=>{
+  const w=S.workers[i]
+  miner.root.visible=i<S.crew&&dist(w)<15&&dist(w)>.7
+  if(!miner.root.visible)return
+  const y=earth.floor(w.x,w.y+.67,w.z,2)??w.y
+  miner.root.scale.setScalar(.51)
+  miner.root.position.set(w.x,y,w.z)
+  miner.root.rotation.y=w.angle
+  const active=w.remaining>0&&w.wait<=0
+  miner.animate(elapsed+i,active?.62:0,active,dt)
+ })
  let close=false
  for(let [i,item] of resources.entries()){
  item.p.visible=!(S.harvest[i]>Date.now())&&earth.air(item.x,ground(item.x,item.z)-.24,item.z)<0;if(item.p.visible&&dist(item)<1.38)close=true
@@ -505,39 +517,9 @@ function frame(dt){
  hand.classList.toggle('on',!S.under&&!onRamp()&&close)
  hand.setAttribute('aria-label',S.under||onRamp()?'Sortir':'Récolter')
  hand.querySelector('use').setAttribute('href',S.under||onRamp()?'#nest':'#hand')
- const portrait=cam.aspect<.86
- const desired=(S.under?(portrait?5:4.15):(portrait?6.25:4.7))*S.zoom
- // Keep the entire view segment inside the carved volume. A steeper
- // alternative gives clearance at bends or when backing into a wall.
- let pitch=clamp((portrait?.33:.39)+tilt-clamp(vertical*.27,-.8,1.08),-.7,1.45)
- if(digging&&pitchDig<0)pitch=clamp(pitch+.17,-.7,1.45)
- let sx=sin(S.yaw),sz=cos(S.yaw),cy=y+.54
- let best=-1,view=0,radius=0
- for(let delta of [0,.16,-.16,.34,-.34,.6,-.6,.89,1.23,1.6]){
-  let a=clamp(pitch+delta,-1.15,1.49),d=.12
-  for(;d<desired+.12;d+=.12){
-   let r=d*cos(a)
-   if(earth.air(S.x+r*sx,cy+d*sin(a),S.z+r*sz)<.2)break
-  }
-  let score=Math.min(desired,d-.1)-abs(delta)*1.48
-  if(score>best){best=score;view=a;radius=d-.12}
-  if(score>=desired-.13)break
- }
- // Smooth expanding camera travel, but retract immediately at a wall.
- if(elapsed<.3){smoothRadius=radius;smoothPitch=view}
- smoothPitch+=(view-smoothPitch)*(1-Math.exp(-dt*12))
- smoothRadius=Math.min(radius,smoothRadius+(radius-smoothRadius)*(1-Math.exp(-dt*9)))
- if(abs(view-smoothPitch)<.25){
- let safe=true
- for(let r=.18;r<smoothRadius+.08;r+=.18){
-  if(earth.air(S.x+r*cos(smoothPitch)*sx,cy+r*sin(smoothPitch),S.z+r*cos(smoothPitch)*sz)<.11){safe=false;break}
- }
- if(safe)view=smoothPitch;else smoothPitch=view
- }
- radius=Math.max(.15,smoothRadius)
- let range=radius*cos(view)
- cam.position.set(S.x+range*sx,cy+radius*sin(view),S.z+range*sz)
- cam.rotation.set(-view+(digging?.035:.105),S.yaw,0,'YXZ');cam.updateMatrixWorld()
+ viewRange.value=follow(cam,S,earth,dt,vertical,digging,tilt,auto)
+ $('#zoomOut').disabled=S.zoom>=zoomMax
+ $('#zoomIn').disabled=S.zoom<=zoomMin
  let pos=V(0,1.04,LIP).project(cam)
  marker.style.display=S.under||pos.z>=1||abs(pos.x)>.91||pos.y>.68||digging||auto||onRamp()?'none':'flex'
  marker.style.left=(pos.x+1)*50+'%';marker.style.top='max('+(1-pos.y)*50+'%, calc(var(--top) + '+(innerHeight<520?123:152)+'px))'
@@ -545,7 +527,7 @@ function frame(dt){
  $('#build').hidden=!freeSite()||!!auto||digging||fall>0
  $('#digtools').hidden=!digging
  $('#depth').hidden=!digging&&!S.under
- txt('#depth',Math.max(0,-S.y).toFixed(1)+' cm')
+ txt('#depth',Math.max(0,-S.y).toFixed(1).replace('.',',')+' cm')
  $('#task').hidden=!auto
  if(auto)txt('#task span',auto.label)
  let label=digging?'Pause':auto?'Arrêter':'Creuser'
@@ -581,7 +563,7 @@ function loop(now){
  let dt=Math.min(.25,(now-last)/1000);last=now
  if(!panel.open&&!document.hidden){
  tune(dt);while(dt>.05){frame(.05);dt-=.05}
- frame(dt);if(elapsed-lastSave>1.8){update();lastSave=elapsed};post(S.quality,software,cam.position.distanceTo(hero.root.position))
+ frame(dt);cutaway(earth,S);if(elapsed-lastSave>1.8){update();lastSave=elapsed};post(S.quality,software,viewRange.value)
  }
  requestAnimationFrame(loop)
 }
@@ -603,19 +585,23 @@ function lighting(dt,y){
  let surfaceVisible=y>-4.5
  outside.visible=surfaceVisible
  inside.visible=true
- sun.intensity=(1-mix)*(.14+3.68*day)
- skyLight.intensity=(1-mix)*(.45+.58*day)
- rim.intensity=(1-mix)*(1.02+.55*day)
+ sun.intensity=(1-mix)*(.26+4.12*day)
+ sun.color.set(0x859dff).lerp(goldSky,clamp(day*2.45)).lerp(white,day*.38)
+ sun.position.set(5.5,4.6+3.25*day,-7.8)
+ skyLight.intensity=(1-mix)*(.47+.52*day)
+ skyLight.color.set(0x7d99ff).lerp(white,day)
+ rim.intensity=(1-mix)*(.88+.56*day)
  rim.color.set(0x9ec9ff).lerp(goldSky,day)
  sky.material.color.set(0x344267).lerp(white,day)
  rays.visible=day>.3
  rays.position.x=.33*sin(elapsed*.21)
  wind.value=elapsed
  fog.color.copy(night).lerp(goldSky,day).lerp(soilFog,mix)
- fog.density=.034+.064*mix
- ambient.intensity=.52*mix
- torch.intensity=8*mix;lamp.intensity=15*mix
- torch.position.set(S.x,y+1.63,S.z)
- lamp.position.set(S.x-2.2*sin(S.yaw),y+1.95,S.z-2.2*cos(S.yaw))
+ fog.density=.028+.04*mix
+ ambient.intensity=.49*mix
+ torch.intensity=5.1*mix;lamp.intensity=9.4*mix
+ torch.color.set(0xffc28d);lamp.color.set(0xffd9a4)
+ torch.position.set(S.x,y+1.74,S.z)
+ lamp.position.set(S.x-2*sin(S.yaw),y+2.42,S.z-2*cos(S.yaw))
  animateNest(elapsed,S,mix)
 }

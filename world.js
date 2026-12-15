@@ -6,7 +6,7 @@ export const rand=()=> (seed=seed*16807%2147483647)/2147483647, r=(a,b)=>a+(b-a)
 export const scene=new T.Scene(),cam=new T.PerspectiveCamera(54,1,.045,100),gl=new T.WebGLRenderer({antialias:false,powerPreference:'high-performance'})
 document.body.prepend(gl.domElement)
 gl.shadowMap.enabled=true
-gl.shadowMap.type=T.PCFShadowMap
+gl.shadowMap.type=T.PCFSoftShadowMap
 export function group(p){let o=new T.Group();p?.add(o);return o}
 export function mesh(p,g,m,x=0,y=0,z=0){
  let o=new T.Mesh(g,m);o.position.set(x,y,z);o.castShadow=o.receiveShadow=true;p.add(o);return o
@@ -53,7 +53,7 @@ export function glow(p,x,y,z,size,color,opacity=.7){
 }
 export const outside=group(scene),inside=group(scene)
 export const sun=new T.DirectionalLight(0xffedc4,3.45)
-sun.position.set(5,9,-4);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024)
+sun.position.set(5.5,7.1,-7.8);sun.castShadow=true;sun.shadow.mapSize.set(1536,1536)
 Object.assign(sun.shadow.camera,{left:-11,right:11,bottom:-11,top:11,near:.1,far:34})
 sun.shadow.bias=-.00035;sun.shadow.normalBias=.018
 export const skyLight=new T.HemisphereLight(0xfff8fa,0xac7f80,1.05)
@@ -165,16 +165,16 @@ for(let j=0;j<90;j++){
  }
 }
 batch(details);batch(soil);batch(plants)
-export const wind={value:0}
+export const viewRange={value:5},wind={value:0}
 export const holes=new T.DataTexture(new Uint8Array(128*128),128,128,T.RedFormat)
 holes.needsUpdate=true
 // Cut back foliage in the camera's immediate line of sight.
 for(let o of [...plants.children,...soil.children,...details.children]){
  if(!o.material.isMeshStandardMaterial)continue
  o.material.onBeforeCompile=shader=>{
- shader.uniforms.holes={value:holes}
+ shader.uniforms.holes={value:holes};shader.uniforms.viewRange=viewRange
  shader.vertexShader='varying vec3 localPos;\n'+shader.vertexShader.replace('#include <project_vertex>', 'localPos=(modelMatrix*vec4(transformed,1.)).xyz;\n#include <project_vertex>')
- shader.fragmentShader='uniform sampler2D holes; varying vec3 localPos;\n'+shader.fragmentShader
+ shader.fragmentShader='uniform sampler2D holes; uniform float viewRange; varying vec3 localPos;\n'+shader.fragmentShader
  if(leaves.includes(o.material)){
  shader.uniforms.wind=wind
  shader.vertexShader='uniform float wind;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
@@ -182,13 +182,18 @@ for(let o of [...plants.children,...soil.children,...details.children]){
  transformed.x+=uv.y*uv.y*(.03+.032*position.y)*sin(wind*1.55+position.z+position.x*.8);
  `)
  shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
- outgoingLight+=diffuseColor.rgb*pow(max(0.,dot(normal,normalize(vec3(.4,.8,.2)))),2.)*.23;
+ outgoingLight+=diffuseColor.rgb*pow(max(0.,dot(normal,normalize(vec3(.4,.8,.2)))),2.)*.21;
+ float vein=abs(vMapUv.x-.5);
+ float scatter=pow(clamp(dot(normalize(vViewPosition),normalize(vec3(-.43,-.65,.72))),0.,1.),5.);
+ outgoingLight+=diffuseColor.rgb*vec3(1.,.88,.17)*scatter*(.25+.32*smoothstep(.04,.44,vein));
  #include <opaque_fragment>
  `)
  }
  shader.fragmentShader=shader.fragmentShader.replace('#include <clipping_planes_fragment>',`
  #include <clipping_planes_fragment>
- if(texture2D(holes,localPos.xz/20.+.5).r>.5)discard;\n if(vViewPosition.z < 1.9 || (vViewPosition.z < 5.4 && length(vViewPosition.xy) < .31*vViewPosition.z)) discard;
+ if(texture2D(holes,localPos.xz/20.+.5).r>.5)discard;\n float front=viewRange-vViewPosition.z;
+ float aperture=length(vViewPosition.xy+vec2(0.,-.06*vViewPosition.z));
+ if(front>.35 && (aperture<min(1.12,.38*vViewPosition.z)||vViewPosition.z<1.2))discard;
  `)
  }
 }
@@ -201,8 +206,8 @@ export const dust=new T.Points(motes,new T.PointsMaterial({color:0xffe392,size:.
 export const rays=group(outside)
 const beamTex=spriteTex([[0,1],[.55,.45],[1,0]])
 for(let i=0;i<11;i++){
- let o=mesh(rays,plane,new T.MeshBasicMaterial({map:beamTex,color:0xffdf83,blending:T.AdditiveBlending,opacity:r(.035,.13),transparent:true,depthWrite:false}),r(-3,4),4,r(-6,-2))
+ let o=mesh(rays,plane,new T.MeshBasicMaterial({map:beamTex,color:0xffdf83,blending:T.AdditiveBlending,opacity:r(.046,.135),transparent:true,depthWrite:false}),r(-3,4),4,r(-6,-2))
  o.scale.set(r(.15,1.8),13,1);o.rotation.z=-.49;o.castShadow=false
 }
-glow(rays,4.6,5.1,-8,14,0xffd26a,.56)
+glow(rays,4.6,5.1,-8,14,0xffce68,.45)
 glow(rays,4.6,5.1,-8,5,0xffecb2,.8)

@@ -12,15 +12,24 @@ Jeu 3D en français pour navigateur récent avec WebGL 2. La version prête à h
 - **Touchez la pelle** pour creuser en avançant. Appuyez à nouveau pour arrêter. Vous pouvez aussi maintenir la pelle puis la relâcher pour arrêter. Orientez la caméra ou le joystick pour tracer des virages. Une fois à l'arrêt, marchez dans un ancien tunnel et repartez dans une autre direction pour créer une branche.
 - **Réglez la pente** avec le curseur. Vers la gauche, la fourmi descend jusqu’à la verticale. Vers la droite, elle remonte. Touchez **À plat** pour repartir à l’horizontale. Le bouton de largeur alterne entre trois diamètres.
 - Le creusement est gratuit. Vous pouvez partir de la clairière ou rejoindre la reine en touchant le repère du nid. Au-delà des limites de la clairière, le jeu maintient une couche de terre au-dessus des galeries.
-- En perçant une poche d’air, vous pouvez tomber dans un réseau naturel. Chaque découverte rapporte six unités de nectar. Touchez le bouton du nid pour revenir à la surface, ou choisissez un passage sur la carte. La carte vue de dessus superpose les différentes profondeurs.
+- En perçant une poche d’air, vous pouvez tomber dans un réseau naturel. Chaque découverte rapporte six unités de nectar. Touchez le bouton du nid pour revenir à la surface, ou choisissez un passage sur la carte.
+
+## Caméra et carte du nid
+
+![Carte du réseau avec les chantiers et la position du joueur](carte.jpg)
+
+- Réglez le recul avec **−** et **+**, la molette ou deux doigts. La cible entre les deux boutons recentre la caméra sans changer le zoom. Les parois entre la caméra et la fourmi sont coupées à l’écran sans creuser le terrain.
+- Touchez la carte ou appuyez sur **M**. La flèche bleue indique votre position et la direction de la vue. Les passages orange sont creusés par les ouvrières et les cavités turquoise sont celles que vous avez découvertes. Les passages secrets restent cachés jusqu’à votre arrivée.
+- Choisissez **Relief**, **Dessus** ou **Profil**. Glissez pour déplacer la carte, pincez pour agrandir et touchez **Ma position** pour vous retrouver. Touchez une galerie puis **Rejoindre** pour y aller à pied.
 
 ## Développer la colonie
 
 - Touchez la main pour récolter la ressource la plus proche. Les feuilles et le nectar réapparaissent au bout de 32 secondes. La récolte au passage est disponible dans les réglages.
 - Pour bâtir, arrêtez-vous à plus de 2,4 cm de profondeur, à distance de la reine et des cultures. Touchez **Aménager** pour installer une nurserie, une champignonnière ou une réserve. Le bâtiment se place dans le volume que vous avez creusé.
+- Une terrassière part de la chambre de la reine. Dans **Colonie → Équipe**, vous pouvez la mettre en pause ou affecter jusqu’à trois terrassières, à raison d’une par groupe de cinq. Chacune parcourt 24 cm par mission. Touchez **Prolonger les galeries terminées** pour continuer depuis le bout des galeries. Elles creusent pendant que vous jouez et continuent de participer à la récolte.
 - Dans **Colonie → Équipe**, répartissez vos groupes de cinq ouvrières. Les ressources sont produites toutes les 20 secondes en jeu. Dans **Évolution**, augmentez le rendement de chaque récolte, accélérez le creusement ou choisissez une carapace.
 - Au clavier, utilisez ZQSD ou WASD pour marcher, Maj pour courir, E pour récolter ou sortir, Espace pour creuser ou arrêter, F pour changer la largeur et les flèches haut et bas pour régler la pente pendant le creusement. M ouvre la carte et R recentre la caméra.
-- Les réglages permettent de masquer l’interface pour une photo, de figer la lumière du matin et d’ajuster la sensibilité de la caméra. La qualité **Haute** active les effets de profondeur et de lumière. **Auto** adapte la résolution aux performances. **Éco** allège le rendu.
+- Les réglages permettent de masquer l’interface pour une photo, de figer la lumière du matin et d’ajuster la sensibilité de la caméra. La qualité **Haute** active la profondeur de champ, les ombres dynamiques et les rayons de soleil filtrés par le feuillage. **Auto** adapte la résolution aux performances. **Éco** allège le rendu.
 
 ## Développement
 

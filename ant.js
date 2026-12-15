@@ -88,6 +88,9 @@ for(const m of [chitin,body,eye,joint]){
  vec3 reflection=reflect(-normalize(vViewPosition),normal);
  float edge=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);
  float strip=smoothstep(.53,.98,reflection.y);
+ float streak=dot(reflection,normalize(vec3(-.72,.42,.55)));
+ float glint=smoothstep(.81,.985,streak)*(1.-smoothstep(.08,.26,abs(reflection.y-.38)));
+ outgoingLight+=vec3(.55,.41,.26)*glint*(.27+edge);
  outgoingLight+=vec3(.46,.61,.68)*(.025+edge*.46)*strip+vec3(.32,.092,.026)*edge;
  #include <opaque_fragment>
  `)
