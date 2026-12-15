@@ -6,15 +6,20 @@
 
 Jeu 3D en français pour navigateur récent avec WebGL 2. La version prête à héberger est dans `public/`. Servez ce dossier par HTTPS pour l’installation et la mise en cache hors ligne. Conservez le même domaine pour retrouver la progression. La sauvegarde reste dans le stockage local du navigateur.
 
-## Jouer
+## Creuser
 
-- Sur téléphone, faites glisser le joystick pour marcher et le décor pour orienter la caméra. Pincez pour zoomer et touchez deux fois le décor pour recentrer la vue. La caméra adapte sa hauteur dans la rampe et les passages étroits.
-- Touchez la main pour rejoindre la ressource la plus proche et la récolter. Les feuilles et le nectar réapparaissent au bout de 32 secondes. La récolte au passage est disponible dans les réglages.
-- Pour commencer, touchez la pelle ou marchez dans l’entrée. La fourmi descend la pente vers la chambre de la reine. Pour ouvrir une galerie, visez une paroi et touchez **Creuser**. Si la direction est déjà ouverte, la fourmi sélectionne un côté libre de la salle.
-- Chaque galerie coûte trois feuilles au début du chantier. La fourmi avance à mesure que la terre se dégage. Utilisez **Pause** ou bougez le joystick pour interrompre le travail. **Reprendre** permet de poursuivre le même chantier sans repayer.
-- Dans une galerie vide, touchez **Aménager** pour bâtir une nurserie, une champignonnière ou une réserve de nectar. Dans **Colonie → Équipe**, répartissez vos groupes de cinq ouvrières. Les ressources sont produites toutes les 20 secondes en jeu. Dans **Évolution**, augmentez le rendement de chaque récolte, accélérez le creusement ou choisissez une carapace.
-- Touchez une salle sur la carte pour la rejoindre à pied. Le bouton du nid ramène la fourmi à la clairière par les galeries et la pente.
-- Au clavier, utilisez les flèches, ZQSD ou WASD, Maj pour courir, E pour récolter ou sortir, Espace pour creuser ou interrompre le chantier, M pour la carte et R pour recentrer la vue. La molette règle le zoom.
+- **Touchez la terre** pour en retirer un petit volume devant vous. Maintenez le doigt pour continuer au même endroit. En glissant, vous orientez la caméra. Pincez pour zoomer et touchez deux fois pour recentrer.
+- **Touchez la pelle** pour creuser en avançant. Appuyez à nouveau pour arrêter. Vous pouvez aussi maintenir la pelle puis la relâcher pour arrêter. Orientez la caméra ou le joystick pour tracer des virages. Une fois à l'arrêt, marchez dans un ancien tunnel et repartez dans une autre direction pour créer une branche.
+- **Réglez la pente** avec le curseur. Vers la gauche, la fourmi descend jusqu’à la verticale. Vers la droite, elle remonte. Touchez **À plat** pour repartir à l’horizontale. Le bouton de largeur alterne entre trois diamètres.
+- Le creusement est gratuit. Vous pouvez partir de la clairière ou rejoindre la reine en touchant le repère du nid. Au-delà des limites de la clairière, le jeu maintient une couche de terre au-dessus des galeries.
+- En perçant une poche d’air, vous pouvez tomber dans un réseau naturel. Chaque découverte rapporte six unités de nectar. Touchez le bouton du nid pour revenir à la surface, ou choisissez un passage sur la carte. La carte vue de dessus superpose les différentes profondeurs.
+
+## Développer la colonie
+
+- Touchez la main pour récolter la ressource la plus proche. Les feuilles et le nectar réapparaissent au bout de 32 secondes. La récolte au passage est disponible dans les réglages.
+- Pour bâtir, arrêtez-vous à plus de 2,4 cm de profondeur, à distance de la reine et des cultures. Touchez **Aménager** pour installer une nurserie, une champignonnière ou une réserve. Le bâtiment se place dans le volume que vous avez creusé.
+- Dans **Colonie → Équipe**, répartissez vos groupes de cinq ouvrières. Les ressources sont produites toutes les 20 secondes en jeu. Dans **Évolution**, augmentez le rendement de chaque récolte, accélérez le creusement ou choisissez une carapace.
+- Au clavier, utilisez ZQSD ou WASD pour marcher, Maj pour courir, E pour récolter ou sortir, Espace pour creuser ou arrêter, F pour changer la largeur et les flèches haut et bas pour régler la pente pendant le creusement. M ouvre la carte et R recentre la caméra.
 - Les réglages permettent de masquer l’interface pour une photo, de figer la lumière du matin et d’ajuster la sensibilité de la caméra. La qualité **Haute** active les effets de profondeur et de lumière. **Auto** adapte la résolution aux performances. **Éco** allège le rendu.
 
 ## Développement
@@ -26,3 +31,5 @@ Pour modifier les sources, installez Node 22+ puis exécutez `npm ci` et `npm ru
 Le décor, les fourmis et leurs animations sont générés en JavaScript. Les scripts Python de génération des textures et icônes utilisent NumPy, SciPy et Pillow. Les images sont déjà incluses. Three.js et la police Nunito Sans sont accompagnés de leurs licences dans le dossier public.
 
 Pour vérifier le premier appui tactile en temps réel, utilisez `node live.cjs` pendant que le serveur fonctionne.
+
+Les tests de géométrie et de migration se lancent avec `node earth.test.js`. Pour tester les interactions tactiles sur le serveur local, utilisez `node touch.cjs`.

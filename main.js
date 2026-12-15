@@ -1,15 +1,15 @@
 import * as T from 'three'
 import {scene,cam,gl,outside,inside,group,V,mat,ball,shade,ground,leaf,leaves,glow,dust,PI,hypot,sin,cos,abs} from './world.js'
 import {ant} from './ant.js'
-import {lamp,torch,ambient,rebuild,animateNest,excavate} from './nest.js'
+import {lamp,torch,ambient,initNest,animateNest,earth,carve,hidden,reveal,furnish} from './nest.js'
 import {sun,skyLight,rim,sky,rays,wind} from './world.js'
-import {key,cell,center,directions,END,LIP,HALL,DEPTH,depth,clamp,migrate,next,route,valid} from './path.js'
+import {point,home,queen,distance,asPoint,tuple,round,clamp,upgrade,route,rampPath,LIP} from './path.js'
 import {post} from './post.js'
 const $=s=>document.querySelector(s),txt=(id,value)=>$(id).textContent=value
 const dataKey='formica-1'
-let S={skin:'classic',teams:0,zoom:1,tool:0,gather:0,autoHarvest:false,fast:false,haptic:true,sensitivity:1,time:0,cycle:true,x:0,z:0,under:false,rooms:{'0,0':'hall'},food:24,dew:8,pop:5,harvest:{},sound:true,quality:'Auto',yaw:0,angle:-.43}
+let S={width:1.85,skin:'classic',teams:0,zoom:1,tool:0,gather:0,autoHarvest:false,fast:false,haptic:true,sensitivity:1,time:0,cycle:true,x:0,z:0,under:false,rooms:{'0,0':'hall'},food:24,dew:8,pop:5,harvest:{},sound:true,quality:'Auto',yaw:0,angle:-.43}
 try{Object.assign(S,JSON.parse(localStorage.getItem(dataKey)))}catch{}
-migrate(S)
+upgrade(S);initNest(S)
 function save(){try{localStorage.setItem(dataKey,JSON.stringify(S))}catch{say('Sauvegarde locale indisponible')}}
 let timer
 function say(s){txt('#toast',s);$('#toast').style.opacity=1;clearTimeout(timer);timer=setTimeout(()=>$('#toast').style.opacity=0,2600)}
@@ -42,111 +42,104 @@ hero.skin(S.skin)
 const kinds={tunnel:'Galerie',hall:'Chambre de la reine',nursery:'Nurserie',farm:'Champignonnière',well:'Réserve de nectar'}
 let tunnels,nursery,farm,well,capacity,level,goal,hint
 function update(){
- const list=Object.values(S.rooms),count=k=>list.filter(t=>t===k).length
- tunnels=list.length-1;nursery=count('nursery');farm=count('farm');well=count('well');capacity=8+12*nursery
+ const list=S.sites.map(o=>o.type),count=k=>list.filter(t=>t===k).length
+ tunnels=Math.floor(S.dug/4);nursery=count('nursery');farm=count('farm');well=count('well');capacity=8+12*nursery
  let points=S.pop+3*tunnels+4*(farm+well+nursery)
  level=1+Math.floor(points/15)
  txt('#level','Niv. '+level);$('#xp').style.width=(points%15)/.15+'%'
  for(let k of ['food','dew','pop'])txt('#'+k,S[k])
- ;[goal,hint]=!tunnels?['Première galerie','Creuser une galerie  0/1']:!nursery?['La nouvelle génération','Construire une nurserie']:S.pop<10?['Renforts','Recruter des fourmis  '+S.pop+'/10']:!farm?['Cultiver sous terre','Créer une champignonnière']:!well?['Réserves du nid','Créer une réserve de nectar']:['Empire souterrain','Étendre le nid  '+tunnels+'/'+(Math.floor(tunnels/10)*10+10)]
+ ;[goal,hint]=S.dug<1?['Premier tunnel','Touchez la pelle puis dirigez']:!nursery?['La nouvelle génération','Construire une nurserie']:S.pop<10?['Renforts','Recruter des fourmis  '+S.pop+'/10']:!farm?['Cultiver sous terre','Créer une champignonnière']:!well?['Réserves du nid','Créer une réserve de nectar']:['Empire souterrain','Creuser · '+Math.floor(S.dug)+' cm']
  txt('#goal',goal);txt('#hint',hint)
  save()
 }
-const portal={x:0,z:LIP}
+let smoothPitch=.39,smoothRadius=4.5
+const portal=point(0,0,LIP)
 let auto=null,digging=false,run=false,tilt=S.tilt||0,elapsed=0,production=0,orbit=0
-let track='',leg=0
-const dist=p=>hypot(S.x-p.x,S.z-p.z)
+let leg=0,pitchDig=0,nextSound=0,lastBrush=null,fall=0,newSoil=false,vertical=0
+const dist=p=>distance(S,p.y===undefined?{...p,y:0}:p)
 const onRamp=()=>!S.under&&S.z<=LIP
-const position=()=>S.under?(key(S.x,S.z)===S.cut?.id?S.cut.from:key(S.x,S.z)):null
-const workPoint=c=>({x:c.x+c.dx*(5*c.progress-1.28),z:c.z+c.dz*(5*c.progress-1.28)})
+const position=()=>S.sites.findIndex(p=>dist(p)<2.65)
+const freeSite=()=>S.under&&S.y< -2.4&&dist(queen)>3.8&&position()<0&&fall===0
 function walk(points,label,action){
+ if(!points.length){say('Aucun trajet libre depuis ici');return}
  clearTimeout(timer);$('#toast').style.opacity=0
- if(!points.length)return
  auto={points,label,action};leg=0;orbit=0
 }
 function halt(){
- auto=null;digging=false;save()
+ auto=null;digging=false;newSoil=false;save()
 }
 function zone(){
- if(S.under||onRamp())rebuild(S)
- $('#target use').setAttribute('href',S.under?'#shovel':'#nest')
- update()
+ S.under=S.y<-.65||S.z<-5.1||hypot(S.x,S.z)>8
 }
 function surface(){
- let path=S.under?route(S.rooms,position(),'0,0'):[]
- if(S.under&&path.length===0)return
- if(S.under||S.z<END+.35)path.push({x:0,z:END+.6})
- path.push({x:0,z:LIP+.4},{x:0,z:-2.2})
- walk(path,'Retour à la clairière',()=>say('Clairière · Récoltez avec la main'))
+ const exits=[home,point(0,0,-3.15),point(4,0,1),point(-4,0,1),point(0,0,4)]
+ let dest=exits.find(p=>earth.air(p.x,-.32,p.z)<0)||home
+ travel(dest,()=>say('Clairière · Récoltez avec la main'),'Retour à la clairière')
 }
-function travel(id,action,label='En chemin'){
- let path=route(S.rooms,position()||'0,0',id)
- if(!path.length)return say('Cette salle est inaccessible')
- if(!S.under){
- if(S.z>LIP)path.unshift({x:0,z:LIP+.55},{x:0,z:END-.3})
- else path.unshift({x:0,z:END-.3})
- }
- walk(path,label,action)
+function travel(p,action,label='En chemin'){
+ halt()
+ walk(route(S,earth,p,hidden),label,action)
 }
 function gather(){
  if(S.under||onRamp()){surface();return}
  let targets=resources.filter(it=>it.p.visible).sort((a,b)=>dist(a)-dist(b))
  if(!targets.length)return say('Les ressources se régénèrent…')
  let target=targets[0]
- if(dist(target)>1.38){walk([target],'Récolte',gather);return}
+ if(dist(target)>1.38){travel(point(target.x,0,target.z),gather,'Récolte');return}
  let n=(target.dew?3:6)+Math.min(8,Math.floor(level/2))+S.gather
  S[target.dew?'dew':'food']+=n;S.harvest[resources.indexOf(target)]=Date.now()+32000
  target.p.visible=false;tone();tone(860,.26,1180,.1)
  say('+'+n+(target.dew?' nectar':' feuilles'));update()
 }
-function startCut(dest){
- if(!S.cut&&S.food<3)return say('Il faut 3 feuilles pour creuser')
- if(!S.cut){S.food-=3;S.cut={...dest,progress:0};rebuild(S);update()}
- digging=true;orbit=0;save()
+function setPitch(value){
+ pitchDig=clamp(Math.round(value),-90,85)
+ if(abs(pitchDig)<4)pitchDig=0
+ S.slope=pitchDig;$('#slope').value=pitchDig
+ txt('#incline',pitchDig===0?'À plat':(pitchDig>0?'+':'')+pitchDig+'°')
 }
 function dig(){
  if(panel.open)return
- if(auto||digging){halt();say(S.cut?'Creusement en pause':'Trajet interrompu');return}
- if(!S.under){
- travel('0,0',()=>{
- if(!tunnels||S.cut)dig()
- else say('Chambre de la reine')
- },'Descente au nid');return
- }
- let c=S.cut||next(S)
- if(!c)return say('Choisissez une galerie en bordure sur la carte')
- if(!S.cut&&S.food<3)return say('Il faut 3 feuilles. Touchez le nid pour sortir.')
- if(c.from!==position())return travel(c.from,dig,'Retour au chantier')
- let target=workPoint({...c,progress:c.progress||0})
- if(dist(target)>.15){
- let path=[]
- const mid=center(c.from)
- if(Math.max(abs(mid.x-S.x),abs(mid.z-S.z))>3.1)path.push(mid)
- walk([...path,target],'Vers la paroi',()=>startCut(c))
- }else startCut(c)
+ if(auto||digging){halt();return}
+ if(fall>.1)return
+ digging=true;lastBrush=null
+ setPitch(S.under?(S.slope??0):-49);S.slope=pitchDig
 }
 function faceAngle(target,current,k){
  return current+Math.atan2(sin(target-current),cos(target-current))*Math.min(1,k)
 }
-function work(dt){
- let c=S.cut,heading=Math.atan2(-c.dx,-c.dz)
- S.angle=faceAngle(heading,S.angle,dt*13)
- if(elapsed>orbit)S.yaw=faceAngle(heading,S.yaw,dt*5)
- if(cos(S.angle-heading)<.94)return 0
- let prev=c.progress
- c.progress=clamp(prev+dt*(1+.25*S.tool+.033*Math.min(level-1,18))/3.65)
- if(Math.floor(c.progress*16)!==Math.floor(prev*16)){
- tone(128+Math.random()*40,.14,30);save()
+function work(dt,x,z,l){
+ if(keys.arrowup||keys.arrowdown)setPitch(pitchDig+(keys.arrowup?1:-1)*Math.max(1,dt*62))
+ // The camera is the forward direction. A joystick overrides it by any angle.
+ let heading=l>.12?Math.atan2(-x,-z):S.yaw
+ S.angle=faceAngle(heading,S.angle,dt*14)
+ if(cos(S.angle-heading)<.9)return 0
+ let pitch=pitchDig*PI/180
+ let speed=(2.65+.46*S.tool+Math.min(level-1,15)*.042)*(l>.12?Math.max(.32,l):1)
+ let step=dt*speed
+ let a=S.x-step*sin(heading)*cos(pitch),b=S.z-step*cos(heading)*cos(pitch),y=S.y+step*sin(pitch)
+ const open=hypot(a,b)<7.8&&b>-4.7
+ // Beyond the playable clearing keep a roof over the underground network.
+ if(!open)y=Math.min(S.y>=-4.1?S.y-step*.58:-4.1,y)
+ if(open&&y>ground(a,b)&&pitchDig>0){
+  halt();say('Nouvelle sortie dans la clairière');return 0
  }
- let t=workPoint(c),f=Math.min(1,2.95*dt/(dist(t)||1))
- S.x+=(t.x-S.x)*f;S.z+=(t.z-S.z)*f
- excavate(c)
- if(c.progress>=1&&dist(t)<.06){
- S.rooms[c.id]='tunnel';S.cut=null;digging=false;zone()
- tone(600);tone(880,.3,1150,.14);say('Galerie ouverte · Touchez Colonie pour bâtir')
- if(S.haptic)navigator.vibrate?.(35)
+ const next=point(a,y,b)
+ if(!lastBrush||distance(next,lastBrush)>.125){
+  const stroke=[...tuple(next),S.width]
+  let volume=carve(...stroke)
+  newSoil=volume>0
+  if(volume>0||earth.air(a,y+.5,b)<.49){
+   S.strokes.push(stroke)
+   S.volume+=volume;S.dug+=Math.min(.4,volume/9)
+  }
+  lastBrush=next
+  if(newSoil&&elapsed>nextSound){tone(126+Math.random()*36,.14,30);nextSound=elapsed+.16}
  }
- return .46
+ S.x=a;S.z=b;S.y=y
+ if(earth.floor(a,y+.5,b,1.66)===null&&pitchDig<=0){
+  halt();breakthrough()
+ }
+ return speed*.34
 }
 const panel=$('#panel'),article=$('article'),icon=id=>'<svg><use href="#'+id+'"/></svg>'
 function view(title,description){
@@ -164,7 +157,7 @@ panel.onclick=e=>{if(e.target===panel&&e.clientX<panel.getBoundingClientRect().l
 const cost=(a,b)=>a+' '+icon('leaf')+' · '+b+' '+icon('drop')
 function colony(tab='nest'){
  if(typeof tab!=='string')tab='nest'
- let id=position(),type=S.rooms[id]
+ let id=position(),type=S.sites[id]?.type
  if(!view('Colonie · Niveau '+level,`
  <div class="summary">${cost(S.food,S.dew)}　${icon('ant')} ${S.pop} / ${capacity}</div>
  <div class="tabs">${[['nest','Colonie'],['roles','Équipe'],['skills','Évolution']].map(([key,title])=>'<button data-tab="'+key+'" class="'+(key===tab?'active':'')+'">'+title+'</button>').join('')}</div>
@@ -205,17 +198,19 @@ function colony(tab='nest'){
  }
  row('<b>'+goal+'</b><br>'+hint)
  option('Recruter une ouvrière',cost(4,2),recruit)
- if(S.under&&type==='tunnel'){
+ if(S.under&&(type==='tunnel'||freeSite())){
  row('<b>Aménager cette galerie</b>')
  for(let [k,d,a,b] of [['nursery','+12 places',8,3],['farm','+3 feuilles / 20 s',10,3],['well','+2 nectar / 20 s',7,4]]){
- option(kinds[k]+'<small>'+d+'</small>',cost(a,b),()=>pay(a,b,()=>{S.rooms[id]=k;rebuild(S)}))
+ option(kinds[k]+'<small>'+d+'</small>',cost(a,b),()=>pay(a,b,()=>{let site={x:S.x,y:S.y,z:S.z,type:k}
+ if(id>=0)S.sites[id]=site;else S.sites.push(site)
+ furnish(site)}))
  }
  }else{
- row((S.under?'Salle · '+kinds[type]:'En surface')+'<br>'+tunnels+' galeries · '+(nursery+farm+well)+' salles aménagées')
- let free=Object.keys(S.rooms).find(k=>S.rooms[k]==='tunnel')
- if(free)option('Rejoindre une galerie libre','→',()=>{panel.close();travel(free,colony,'Vers la galerie')})
+ row((S.under?(type?kinds[type]:dist(queen)<3.8?'Chambre de la reine':'Sous terre'):'En surface')+'<br>'+Math.floor(S.dug)+' cm creusés · '+(nursery+farm+well)+' aménagements')
+ if(S.under&&!type)row('Pour bâtir, cherchez du sol libre à plus de 2,4 cm de profondeur, à distance de la reine et des cultures.')
  }
- option(S.cut?'Reprendre le chantier':!S.under&&tunnels?'Entrer au nid':'Creuser une galerie',S.cut||!S.under&&tunnels?'→':icon('leaf')+' 3',()=>{panel.close();dig()})
+ option('Creuser librement','→',()=>{panel.close();dig()})
+ option('Chambre de la reine','→',()=>{panel.close();travel(queen)})
  if(S.under||onRamp())option('Retour à la surface','↗',()=>{panel.close();surface()})
  row('Production / 20 s　'+cost(a,b))
 }
@@ -223,35 +218,32 @@ function income(){
  return [farm*3+Math.floor(S.pop/5)-S.teams,well*2+Math.floor(S.pop/10)+S.teams]
 }
 function map(){
- if(!view('Carte du nid','<p>'+tunnels+' galeries · '+(nursery+farm+well)+' salles aménagées</p><canvas width="670" height="408"></canvas><p>Or · Entrée　 Vert · Salle　 Blanc · Galerie<br>Touchez une salle pour vous y rendre à pied. Le point orange indique votre position.</p>'))return
- let ctx=$('article canvas').getContext('2d')
+ if(!view('Carte du nid','<p>'+Math.floor(S.dug)+' cm creusés · '+S.found.length+' découvertes</p><canvas width="670" height="408"></canvas><p>Orange · Vous　 Or · Reine　 Vert · Culture<br>Bleu · Galerie naturelle　 Blanc · Tunnel<br>Touchez un passage pour le rejoindre.</p>'))return
+ let canvas=$('article canvas'),ctx=canvas.getContext('2d')
  ctx.fillStyle='#100f0a';ctx.fillRect(0,0,670,408)
- let a=Object.keys(S.rooms).map(k=>k.split(',').map(Number))
- let xs=a.map(v=>v[0]),zs=a.map(v=>v[1]),minX=Math.min(...xs),minZ=Math.min(...zs),w=Math.max(...xs)-minX,h=Math.max(...zs)-minZ
- let s=Math.min(74,640/(w+1),380/(h+1))
- ctx.translate(335-(minX+w/2)*s,204-(minZ+h/2)*s)
- for(let [x,z] of a){
- for(let [dx,dz] of directions)if(S.rooms[[x+dx,z+dz]]){
- ctx.fillStyle='#725c37';ctx.fillRect((x-.1)*s,(z-.1)*s,s*(dx+.2),s*(dz+.2))
- }}
- for(let [x,z] of a){
- let t=S.rooms[[x,z]]
- ctx.fillStyle=t==='hall'?'#ffcd68':t==='tunnel'?'#fff5da':'#96cd4c'
- ctx.beginPath();ctx.arc(x*s,z*s,.32*s,0,2*PI);ctx.fill()
+ let a=[home,...rampPath(),...S.strokes.filter(v=>v.length===4).map(asPoint),...S.steps.map(asPoint),...S.sites]
+ for(let i of S.found)a.push(...hidden[i].path)
+ let minX=S.x,maxX=S.x,minZ=S.z,maxZ=S.z
+ for(let p of a){minX=Math.min(minX,p.x);maxX=Math.max(maxX,p.x);minZ=Math.min(minZ,p.z);maxZ=Math.max(maxZ,p.z)}
+ let s=Math.min(598/(maxX-minX+3),338/(maxZ-minZ+3)),x0=335-(minX+maxX)*s/2,z0=204-(minZ+maxZ)*s/2
+ function dot(p,r,color){
+  ctx.fillStyle=color;ctx.beginPath();ctx.arc(x0+s*p.x,z0+s*p.z,r,0,2*PI);ctx.fill()
  }
- let canvas=$('article canvas')
- canvas.style.cursor='pointer'
+ for(let p of S.strokes)if(p.length>4)dot(asPoint(p),Math.max(1,s*p[3]),'#795335')
+ for(let p of a)dot(p,Math.max(3,1.2*s),'#51422f')
+ for(let p of a)dot(p,Math.max(1,.51*s),'#e6d5aa')
+ for(let i of S.found)for(let p of hidden[i].path)dot(p,Math.max(2,.52*s),'#61d5cf')
+ for(let p of S.sites)dot(p,10,p.type==='tunnel'?'#ddd1a9':'#a2de5c')
+ dot(queen,12,'#ffc450')
+ dot(S,12,'#281309');dot(S,9,'#ff6935')
  canvas.onclick=e=>{
- let rect=canvas.getBoundingClientRect()
- let x=Math.round(((e.clientX-rect.x)*670/rect.width-335)/s+minX+w/2)
- let z=Math.round(((e.clientY-rect.y)*408/rect.height-204)/s+minZ+h/2)
- let id=[x,z].join(',')
- if(!S.rooms[id])return
- panel.close();travel(id,()=>say(kinds[S.rooms[id]]),'Vers la salle')
+  let rect=canvas.getBoundingClientRect(),x=((e.clientX-rect.x)*670/rect.width-x0)/s,z=((e.clientY-rect.y)*408/rect.height-z0)/s
+  const score=p=>hypot(p.x-x,p.z-z)+.025*abs(S.y-p.y)
+  let p=a.reduce((q,p)=>score(p)<score(q)?p:q)
+  panel.close();travel(p)
  }
- if(S.under){ctx.fillStyle='#ef601d';ctx.beginPath();ctx.arc(cell(S.x)*s,cell(S.z-HALL)*s,.17*s,0,PI*2);ctx.fill()}
+ option('Chambre de la reine','→',()=>{panel.close();travel(queen)})
  if(S.under||onRamp())option('Retour à la surface','↗',()=>{panel.close();surface()})
- else option('Rejoindre le nid','→',()=>{panel.close();travel('0,0')})
  option('Gérer la colonie','→',colony)
 }
 function settings(){
@@ -267,18 +259,39 @@ function settings(){
  option('Effets sonores',S.sound?'Activés':'Désactivés',()=>{S.sound=!S.sound;save();settings()})
  option('Qualité graphique',S.quality,()=>{S.quality=({Auto:'Éco','Éco':'Haute',Haute:'Auto'})[S.quality];save();resize();settings()})
  if(document.fullscreenEnabled)option('Plein écran',document.fullscreenElement?'Quitter':'Activer',()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen())
- article.insertAdjacentHTML('beforeend','<p><b>Comment jouer</b><br>Déplacez le joystick ou utilisez ZQSD, WASD ou les flèches. Faites glisser le décor pour tourner la caméra.</p><p>'+icon('run')+' Course · Maj　'+icon('hand')+' Récolte · E</p><p>'+icon('shovel')+' Creuser · Espace. Visez une paroi et touchez la pelle. Un autre appui met en pause. Le bouton du nid guide la fourmi vers la surface. Pincez pour zoomer, touchez deux fois le décor pour recentrer. Touchez Colonie pour bâtir et recruter.</p><p><b>Installer le jeu</b><br>Dans le menu du navigateur ou le menu Partager sur iPhone, choisissez « Sur l’écran d’accueil » ou « Installer ».</p>')
+ article.insertAdjacentHTML('beforeend','<p><b>Comment jouer</b><br>Déplacez le joystick ou utilisez ZQSD, WASD ou les flèches. Faites glisser le décor pour tourner la caméra.</p><p>'+icon('run')+' Course · Maj　'+icon('hand')+' Récolte · E</p><p>'+icon('shovel')+' Creuser · Espace. Touchez la terre pour la retirer par petites touches ou maintenez le doigt pour creuser sur place. La pelle permet d’avancer en creusant. Touchez Pause pour vous arrêter. Dirigez avec le joystick ou la caméra. Faites glisser la pente vers le bas ou le haut. Au clavier, utilisez F pour la largeur et les flèches haut et bas pour la pente. Le bouton du nid guide la fourmi vers la surface. Pincez pour zoomer, touchez deux fois le décor pour recentrer. Touchez Colonie pour bâtir et recruter.</p><p><b>Installer le jeu</b><br>Dans le menu du navigateur ou le menu Partager sur iPhone, choisissez « Sur l’écran d’accueil » ou « Installer ».</p>')
  panel.scrollTop=savedScroll
 }
 $('#restore').onclick=()=>document.body.classList.remove('photo')
 $('#build').onclick=colony
 $('#prefs').onclick=settings;$('#plan').onclick=map
 for(let b of ['#stock','#colony','#mission'])$(b).onclick=colony
-$('#target').onclick=$('#dig').onclick=dig
+$('#target').onclick=()=>travel(queen,()=>say('Visez puis touchez la pelle'),'Vers la reine')
+let shovelPress=null
+const shovel=$('#dig')
+shovel.onpointerdown=e=>{
+ if(e.button!==0||shovelPress)return
+ shovel.setPointerCapture(e.pointerId)
+ shovelPress={id:e.pointerId,time:e.timeStamp,started:!digging&&!auto}
+ dig()
+}
+shovel.onlostpointercapture=e=>{
+ if(shovelPress?.id!==e.pointerId)return
+ if(shovelPress.started&&digging&&e.timeStamp-shovelPress.time>380)halt()
+ shovelPress=null
+}
+shovel.onclick=e=>{if(e.detail===0&&!e.pointerType)dig()}
+$('#slope').oninput=e=>{setPitch(+e.target.value);S.slope=pitchDig}
+$('#flat').onclick=()=>{setPitch(0);S.slope=0}
+function widthLabel(){
+ txt('#width',S.width===1.85?'Normal':S.width>2?'Large':'Fin')
+}
+$('#width').onclick=()=>{S.width=S.width===1.85?2.65:S.width>2?1.39:1.85;lastBrush=null;widthLabel()}
+widthLabel()
 $('#collect').onclick=()=>{halt();gather()}
 $('#sprint').onclick=()=>{run=!run;$('#sprint').classList.toggle('on',run);say(run?'Course activée':'Marche')}
-let jx=0,jz=0,keys={},joy=$('#joy'),pad,look
-function reset(){fingers.clear();keys={};pad=null;look=null;jx=jz=0;$('#stick').style.transform='none'}
+let jx=0,jz=0,keys={},joy=$('#joy'),pad
+function reset(){cancelTap();fingers.clear();keys={};pad=null;jx=jz=0;$('#stick').style.transform='none'}
 function stick(e){
  if(e.pointerId!==pad)return
  let b=joy.getBoundingClientRect(),x=e.clientX-b.x-b.width/2,z=e.clientY-b.y-b.height/2,k=b.width*.3,l=Math.max(k,hypot(x,z))
@@ -287,14 +300,48 @@ function stick(e){
 joy.onpointerdown=e=>{joy.setPointerCapture(e.pointerId);pad=e.pointerId;stick(e)}
 joy.onpointermove=stick
 joy.onlostpointercapture=()=>{pad=null;jx=jz=0;$('#stick').style.transform='none'}
+let dragged=false,touchOrigin,pendingTap,biteAt=-5,bite,holdTime
 const fingers=new Map()
-let lastTap=-1,dragged=false
 function recenter(){tilt=S.tilt=0;S.yaw=S.angle;S.zoom=1;save()}
 function pinch(){
  let [a,b]=fingers.values();return hypot(a.clientX-b.clientX,a.clientY-b.clientY)
 }
+function hitSoil(e){
+ const ray=V(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2,.4).unproject(cam).sub(cam.position).normalize()
+ for(let d=.05;d<17;d+=.095){
+  const p=cam.position.clone().addScaledVector(ray,d)
+  if(earth.air(p.x,p.y,p.z)>0)continue
+  if(dist(p)>5.6)return null
+  return p
+ }
+}
+function biteSoil(e){
+ if(panel.open||auto||digging||document.body.classList.contains('photo'))return false
+ let p=hitSoil(e)
+ if(!p){say('Rapprochez-vous de la terre');return false}
+ let r=.86+S.tool*.065
+ let stroke=[round(p.x),round(p.y-r),round(p.z),r,r]
+ let volume=carve(...stroke)
+ if(!volume)return false
+ S.strokes.push(stroke);S.volume+=volume;S.dug+=volume/9
+ biteAt=elapsed;bite=p
+ if(hypot(p.x-S.x,p.z-S.z)>.4)S.angle=Math.atan2(S.x-p.x,S.z-p.z)
+ tone(158,.16,39)
+ if(S.haptic)navigator.vibrate?.(12)
+ return true
+}
+function cancelTap(){
+ clearTimeout(pendingTap);clearTimeout(holdTime);pendingTap=null
+}
 gl.domElement.onpointerdown=e=>{
  fingers.set(e.pointerId,e);dragged=fingers.size>1;gl.domElement.setPointerCapture(e.pointerId)
+ touchOrigin=e
+ if(dragged){cancelTap();return}
+ holdTime=setTimeout(function repeat(){
+  if(!fingers.has(e.pointerId)||fingers.size!==1||dragged&&touchOrigin!==e)return
+  dragged=true
+  if(biteSoil(e))holdTime=setTimeout(repeat,255-S.tool*22)
+ },340)
 }
 gl.domElement.onpointermove=e=>{
  let before=fingers.get(e.pointerId)
@@ -304,15 +351,22 @@ gl.domElement.onpointermove=e=>{
  fingers.set(e.pointerId,e)
  if(scale){S.zoom=clamp(S.zoom*scale/Math.max(1,pinch()),.65,1.52);return}
  let x=e.clientX-before.clientX,y=e.clientY-before.clientY
- if(Math.abs(x)+Math.abs(y)>1)dragged=true
+ if(hypot(e.clientX-touchOrigin.clientX,e.clientY-touchOrigin.clientY)>5){
+  dragged=true;cancelTap()
+ }
  S.yaw-=x*.006*S.sensitivity
  S.tilt=tilt=clamp(tilt+y*.0046*S.sensitivity,-.44,.95)
 }
+gl.domElement.onpointercancel=()=>{dragged=true;cancelTap()}
 gl.domElement.onlostpointercapture=e=>{
+ clearTimeout(holdTime)
  fingers.delete(e.pointerId)
  if(!dragged&&!fingers.size){
- if(elapsed-lastTap<.34)recenter()
- lastTap=elapsed
+  if(pendingTap){cancelTap();recenter()}
+  else{
+   let origin=touchOrigin
+   pendingTap=setTimeout(()=>{pendingTap=null;biteSoil(origin)},245)
+  }
  }
 }
 gl.domElement.onwheel=e=>{S.zoom=clamp(S.zoom*Math.exp(e.deltaY*.001),.65,1.52)}
@@ -323,46 +377,87 @@ window.onkeydown=e=>{
  if(!e.repeat&&k==='e')$('#collect').click()
  if(!e.repeat&&k==='m')map()
  if(k==='r')recenter()
+ if(!e.repeat&&k==='f')$('#width').click()
  if(k==='escape'){halt();document.body.classList.remove('photo')}
 }
 window.onkeyup=e=>keys[e.key.toLowerCase()]=false
 window.onblur=()=>{reset();save()}
 document.onvisibilitychange=()=>{if(document.hidden){save();reset()}}
-function move(dt){
+// The last thin crust crumbles when the ant breaks through to an air pocket.
+// Leave a body-sized opening for the climb back out.
+function breakthrough(){
+ let stroke=[round(S.x),round(S.y-1.36),round(S.z),1.46,1.42]
+ if(carve(...stroke)>0)S.strokes.push(stroke)
+ fall=.25
+}
+function stepPlayer(dt){
  let dx=jx+Number(!!(keys.d||keys.arrowright))-Number(!!(keys.q||keys.a||keys.arrowleft))
- let dz=jz+Number(!!(keys.s||keys.arrowdown))-Number(!!(keys.w||keys.z||keys.arrowup))
+ let dz=jz+Number(!!(keys.s||!digging&&keys.arrowdown))-Number(!!(keys.w||keys.z||!digging&&keys.arrowup))
  let x=dx*cos(S.yaw)+dz*sin(S.yaw),z=dz*cos(S.yaw)-dx*sin(S.yaw)
- if(hypot(x,z)>.12&&(auto||digging))halt()
- if(digging)return work(dt)
- let d=Infinity
- if(auto){
- let p=auto.points[leg];d=dist(p)
- if(d<.105){
- if(++leg>=auto.points.length){let f=auto.action;auto=null;f?.();save()}
- return 0
- }
- x=(p.x-S.x)/d;z=(p.z-S.z)/d
- if(elapsed>orbit)S.yaw=faceAngle(Math.atan2(-x,-z),S.yaw,dt*5)
- }
  let l=hypot(x,z)
- if(l<.095)return 0
- let speed=(run||keys.shift||auto&&S.fast?5.8:3.35)
- let f=Math.min(d,speed*dt/Math.max(1,l))
- S.angle=faceAngle(Math.atan2(-x,-z),S.angle,dt*11)
- let id=position(),before=S.x,old=S.z
- if(valid(S,S.x+x*f,S.z))S.x+=x*f
- if(valid(S,S.x,S.z+z*f))S.z+=z*f
- if(before===S.x&&S.z===old&&auto){halt();say('Passage bloqué')}
- if(abs(S.x)<1.3&&(old>END)!==(S.z>END)){
- S.under=S.z<=END;zone()
+ if(l>.12&&auto)halt()
+ if(digging)return work(dt,x,z,Math.min(l,1))
+ if(auto){
+  const p=auto.points[leg],d=dist(p)
+  if(d<.09){
+   if(++leg>=auto.points.length){let f=auto.action;auto=null;f?.();save()}
+   return 0
+  }
+  x=(p.x-S.x)/d;z=(p.z-S.z)/d
+  let f=Math.min(d,(S.fast||run?5.8:3.35)*dt)
+  if(hypot(x,z)>.1){
+   S.angle=faceAngle(Math.atan2(-x,-z),S.angle,dt*10)
+   if(elapsed>orbit)S.yaw=faceAngle(S.angle,S.yaw,dt*5)
+  }
+  S.x+=x*f;S.z+=z*f;S.y+=(p.y-S.y)*f/d;fall=0
+  return S.fast||run?1.56:1
  }
- if(S.under&&id!==position()){
- rebuild(S);if(!auto)say(kinds[S.rooms[position()]])
+ let speed=run||keys.shift?5.6:3.5
+ if(l>.095){
+  S.angle=faceAngle(Math.atan2(-x,-z),S.angle,dt*11)
+  const f=Math.min(.29,speed*dt/Math.max(1,l))
+  function tryStep(a,b){
+   if(S.y>-.6&&hypot(a,b)>7.8&&b>LIP)return false
+   if(earth.air(a,S.y+.81,b)<.19||earth.air(a,S.y+.49,b)<.022)return false
+   S.x=a;S.z=b;return true
+  }
+  if(!tryStep(S.x+x*f,S.z+z*f)){
+   if(!tryStep(S.x+x*f,S.z))tryStep(S.x,S.z+z*f)
+  }
  }
- return Math.min(l,1)*speed/3.35
+ const floor=earth.floor(S.x,S.y+.54,S.z,2.1)
+ if(floor===null||floor<S.y-.58||fall>.01&&floor<S.y-.02){
+  if(!fall&&floor===null)breakthrough()
+  fall=Math.min(9,fall+dt*13)
+  S.y=Math.max(floor??-Infinity,S.y-fall*dt)
+ }else{
+  S.y+=clamp(floor-S.y,-dt*6,dt*7);fall=0
+ }
+ return l>.095?Math.min(l,1)*speed/3.35:0
+}
+function move(dt){
+ const old=S.y
+ const speed=stepPlayer(dt)
+ zone()
+ vertical+=((S.y-old)/Math.max(.001,dt)-vertical)*Math.min(1,dt*10)
+ if(S.under){
+  let last=S.steps.at(-1)
+  if(!last||dist(asPoint(last))>.78){
+   if(!S.steps.slice(-40).some(v=>dist(asPoint(v))<.5))S.steps.push(tuple(S))
+  }
+  for(const cave of hidden){
+   if(S.found.includes(cave.i)||dist(cave.path[18])>15)continue
+   if(!cave.path.some(p=>dist(p)<p.r*.87))continue
+   S.found.push(cave.i);reveal(cave.i);S.dew+=6
+   halt();update();say('Galerie naturelle découverte · +6 nectar')
+   tone(650);tone(880,.3,1150,.16)
+   if(S.haptic)navigator.vibrate?.(40)
+  }
+ }
+ return speed
 }
 const marker=$('#target'),hand=$('#collect')
-const bits=group(inside),grain=new T.IcosahedronGeometry(1,0),clay=mat(0xb2793d)
+const bits=group(scene),grain=new T.IcosahedronGeometry(1,0),clay=mat(0xb2793d)
 for(let i=0;i<26;i++)ball(bits,clay,0,0,0,.03+i%5*.016,.04,.055,grain)
 function frame(dt){
  elapsed+=dt;production+=dt
@@ -370,15 +465,22 @@ function frame(dt){
  production=0;let [food,dew]=income();S.food+=food;S.dew+=dew;update()
  }
  let speed=move(dt)
- let y=S.under?-DEPTH:onRamp()?depth(S.z):ground(S.x,S.z)*clamp((S.z-LIP)*2)
+ let y=S.y
  lighting(dt,y)
  hero.root.rotation.order='YXZ'
- hero.root.rotation.x=onRamp()?(depth(S.z-.3)-depth(S.z+.3))*cos(S.angle)*1.24:0
+ hero.root.rotation.x=clamp(Math.atan2(vertical,Math.max(1.7,speed*3.1)),-1.23,1.23)
  hero.root.position.set(S.x,y,S.z);hero.root.rotation.y=S.angle
- hero.animate(elapsed,speed,digging,dt)
- bits.visible=digging>0
- if(digging){
- bits.position.copy(hero.root.position);bits.rotation.y=S.angle
+ hero.animate(elapsed,speed,digging||elapsed-biteAt<.33,dt)
+ bits.visible=digging&&newSoil||elapsed-biteAt<.48
+ if(!digging&&bits.visible){
+ bits.position.copy(bite);bits.rotation.set(0,0,0)
+ let t=elapsed-biteAt
+ bits.children.forEach((g,i)=>{
+  g.position.set(sin(i*22)*t*(2+i%3),t*(2+i%5)-t*t*14,cos(i*22)*t*(2+i%3))
+  g.rotation.x=t*(i+4)
+ })
+ }else if(digging){
+ bits.position.copy(hero.root.position);bits.rotation.copy(hero.root.rotation)
  bits.children.forEach((g,i)=>{
  let f=(elapsed*1.72+i*.314)%1
  g.position.set(sin(i*26)*f*1.25,.04+f*(1-f)*(1.2+i%3),-1.04+f*(.95+i%3))
@@ -389,76 +491,68 @@ function frame(dt){
  npc.forEach((n,i)=>{
  let t=elapsed*.54+i*1.6,x,z,a
  if(S.under){
- x=cell(S.x)*8+2.35*sin(t);z=HALL+cell(S.z-HALL)*8+2.35*cos(t);a=t-PI/2
+ x=2.4*sin(t);z=-16+2.35*cos(t);a=t-PI/2
  }else{
  x=(i%2?-1:1)*(1.43+.4*cos(t)+i*.13);z=sin(t)*3.4-.63;a=Math.atan2(.4*sin(t)*(i%2?-1:1),-3.4*cos(t))
  }
- n.root.visible=!onRamp()&&!digging&&i<Math.min(S.under?3:6,Math.ceil(S.pop/4))&&hypot(x-S.x,z-S.z)>1.1
- n.root.position.set(x,S.under?.013-DEPTH:ground(x,z),z);n.root.rotation.y=a;n.root.scale.setScalar(.44);n.animate(elapsed,1,false,dt)
+ n.root.visible=(!S.under||dist(queen)<7)&&earth.air(x,S.under?-6.65:ground(x,z)-.23,z)<0&&!onRamp()&&!digging&&i<Math.min(S.under?3:6,Math.ceil(S.pop/4))&&hypot(x-S.x,z-S.z)>1.1
+ n.root.position.set(x,S.under?-6.06:ground(x,z),z);n.root.rotation.y=a;n.root.scale.setScalar(.44);n.animate(elapsed,1,false,dt)
  })
  let close=false
  for(let [i,item] of resources.entries()){
- item.p.visible=!(S.harvest[i]>Date.now());if(item.p.visible&&dist(item)<1.38)close=true
+ item.p.visible=!(S.harvest[i]>Date.now())&&earth.air(item.x,ground(item.x,item.z)-.24,item.z)<0;if(item.p.visible&&dist(item)<1.38)close=true
  }
  hand.classList.toggle('on',!S.under&&!onRamp()&&close)
  hand.setAttribute('aria-label',S.under||onRamp()?'Sortir':'Récolter')
  hand.querySelector('use').setAttribute('href',S.under||onRamp()?'#nest':'#hand')
  const portrait=cam.aspect<.86
- let desired=(S.under?(portrait?5:4.15):(portrait?6.25:4.7))*S.zoom
- let pitch=clamp((portrait?.33:.39)+tilt,-.08,1.32)
- const inHall=position()==='0,0'
- const passage=onRamp()||inHall||!S.under&&abs(S.x)<2.1
- const neck=passage?clamp((LIP+2-S.z)/2.45)*clamp((S.z-END+3.4)/3.2):0
- desired+=neck*(Math.min(3.13,desired)-desired)
- let distance=desired*cos(pitch),sx=sin(S.yaw),sz=cos(S.yaw)
- let h=y+.48+desired*sin(pitch),cap=Infinity
- // Sweep from the ant to the camera. The roof and ramp constrain the orbit.
- for(let d=.12;d<distance+.12;d+=.12){
- let x=S.x+sx*d,z=S.z+sz*d
- if(S.under&&!(inHall&&abs(x)<1.34&&z>END)){
- if(!valid(S,x,z,.39)){distance=Math.max(.16,d-.14);break}
- cap=Math.min(cap,-DEPTH+3.26)
- }else if(z<LIP){
- if(abs(x)>1.42||(!S.under&&S.z>LIP&&abs(S.x)>1.6)){distance=Math.max(.16,d-.16);break}
- if(z>END)cap=Math.min(cap,depth(z)+1.62+clamp((LIP-z)*.9)*.95)
+ const desired=(S.under?(portrait?5:4.15):(portrait?6.25:4.7))*S.zoom
+ // Keep the entire view segment inside the carved volume. A steeper
+ // alternative gives clearance at bends or when backing into a wall.
+ let pitch=clamp((portrait?.33:.39)+tilt-clamp(vertical*.27,-.8,1.08),-.7,1.45)
+ if(digging&&pitchDig<0)pitch=clamp(pitch+.17,-.7,1.45)
+ let sx=sin(S.yaw),sz=cos(S.yaw),cy=y+.54
+ let best=-1,view=0,radius=0
+ for(let delta of [0,.16,-.16,.34,-.34,.6,-.6,.89,1.23,1.6]){
+  let a=clamp(pitch+delta,-1.15,1.49),d=.12
+  for(;d<desired+.12;d+=.12){
+   let r=d*cos(a)
+   if(earth.air(S.x+r*sx,cy+d*sin(a),S.z+r*sz)<.2)break
+  }
+  let score=Math.min(desired,d-.1)-abs(delta)*1.48
+  if(score>best){best=score;view=a;radius=d-.12}
+  if(score>=desired-.13)break
  }
+ // Smooth expanding camera travel, but retract immediately at a wall.
+ if(elapsed<.3){smoothRadius=radius;smoothPitch=view}
+ smoothPitch+=(view-smoothPitch)*(1-Math.exp(-dt*12))
+ smoothRadius=Math.min(radius,smoothRadius+(radius-smoothRadius)*(1-Math.exp(-dt*9)))
+ if(abs(view-smoothPitch)<.25){
+ let safe=true
+ for(let r=.18;r<smoothRadius+.08;r+=.18){
+  if(earth.air(S.x+r*cos(smoothPitch)*sx,cy+r*sin(smoothPitch),S.z+r*cos(smoothPitch)*sz)<.11){safe=false;break}
  }
- let cz=S.z+sz*distance,cx=S.x+sx*distance
- let rampCam=(!S.under||position()==='0,0')&&cz<LIP&&cz>END&&abs(cx)<1.6
- let base=rampCam?depth(cz):S.under?-DEPTH:depth(cz)
- if(neck||rampCam)h+=(base+clamp(1.05+desired*sin(pitch)*.46,.65,1.62)-h)*Math.max(neck,rampCam?1:0)
- h=Math.min(cap,Math.max(h,y+.32+Math.max(0,2.4-distance)*.81))
- if(rampCam||onRamp())h=Math.max(base+.33,Math.min(h,base+1.68))
- if(onRamp()||rampCam){
- // Keep the entire view segment above the convex edge of the descent.
- for(let i=1;i<=12;i++){
- let t=i/12,groundY=depth(S.z+sz*distance*t)
- h=Math.max(h,y+.45+(groundY+.24-y-.45)/t)
+ if(safe)view=smoothPitch;else smoothPitch=view
  }
- }
- let look=Math.atan2(h-y-.45,distance)-.105
- cam.position.set(cx,h,cz)
- cam.rotation.set(-look,S.yaw,0,'YXZ');cam.updateMatrixWorld()
- let target=S.under?(S.cut||next(S)):portal
- let pos=target&&V(target.x,S.under?1.35-DEPTH:1.04,target.z).project(cam)
- marker.style.display=!pos||pos.z>=1||abs(pos.x)>.91||pos.y>.68||digging||auto||onRamp()||S.cut&&S.under&&S.cut.from!==position()?'none':'flex'
- if(pos){
+ radius=Math.max(.15,smoothRadius)
+ let range=radius*cos(view)
+ cam.position.set(S.x+range*sx,cy+radius*sin(view),S.z+range*sz)
+ cam.rotation.set(-view+(digging?.035:.105),S.yaw,0,'YXZ');cam.updateMatrixWorld()
+ let pos=V(0,1.04,LIP).project(cam)
+ marker.style.display=S.under||pos.z>=1||abs(pos.x)>.91||pos.y>.68||digging||auto||onRamp()?'none':'flex'
  marker.style.left=(pos.x+1)*50+'%';marker.style.top='max('+(1-pos.y)*50+'%, calc(var(--top) + '+(innerHeight<520?123:152)+'px))'
- txt('#target b',Math.max(1,Math.round(dist(target)))+' cm')
- }
- const empty=S.under&&S.rooms[position()]==='tunnel'
- $('#build').hidden=!empty||!!auto||digging
- $('#task').classList.toggle('work',digging)
- const message=digging?'Creusement · '+Math.floor(S.cut.progress*100)+' %':auto?.label
- if(message!==track||$('#dig').dataset.mode!==String(S.under)+onRamp()+!!S.cut){
- $('#dig').dataset.mode=String(S.under)+onRamp()+!!S.cut
- track=message
- $('#task').hidden=!message
- txt('#task span',message||'')
- txt('#dig span',digging?'Pause':auto?'Arrêter':!S.under&&tunnels?'Entrer':S.cut?'Reprendre':'Creuser')
+ txt('#target b',Math.max(1,Math.round(dist(portal)))+' cm')
+ $('#build').hidden=!freeSite()||!!auto||digging||fall>0
+ $('#digtools').hidden=!digging
+ $('#depth').hidden=!digging&&!S.under
+ txt('#depth',Math.max(0,-S.y).toFixed(1)+' cm')
+ $('#task').hidden=!auto
+ if(auto)txt('#task span',auto.label)
+ let label=digging?'Pause':auto?'Arrêter':'Creuser'
+ if($('#dig span').textContent!==label){
+ txt('#dig span',label)
  $('#dig use').setAttribute('href',digging||auto?'#stop':'#shovel')
  }
- if(message)$('#task i').style.width=(digging?S.cut.progress*100:100)+'%'
  if(S.autoHarvest&&close&&!S.under&&!onRamp()&&!auto&&!digging)gather()
 }
 const context=gl.getContext(),info=context.getExtension('WEBGL_debug_renderer_info')
@@ -486,12 +580,12 @@ function tune(dt){
 function loop(now){
  let dt=Math.min(.25,(now-last)/1000);last=now
  if(!panel.open&&!document.hidden){
- tune(dt);while(dt>.08){frame(.08);dt-=.08}
- frame(dt);if(elapsed-lastSave>3){save();lastSave=elapsed};post(S.quality,software,cam.position.distanceTo(hero.root.position))
+ tune(dt);while(dt>.05){frame(.05);dt-=.05}
+ frame(dt);if(elapsed-lastSave>1.8){update();lastSave=elapsed};post(S.quality,software,cam.position.distanceTo(hero.root.position))
  }
  requestAnimationFrame(loop)
 }
-zone();rebuild(S);resize()
+zone();update();resize()
 T.DefaultLoadingManager.onLoad=()=>{
  $('#load')?.remove()
  requestAnimationFrame(loop)
@@ -505,11 +599,10 @@ scene.background=soilFog
 function lighting(dt,y){
  if(S.cycle)S.time=(S.time+dt)%300
  let day=S.cycle?.5+.5*cos(S.time*PI/150):1
- let mix=clamp(-y/3.8)
- if(S.under)mix=1
- let surfaceVisible=!S.under||hypot(S.x,S.z-HALL)<6
+ let mix=clamp(-y/3.1)
+ let surfaceVisible=y>-4.5
  outside.visible=surfaceVisible
- inside.visible=S.under||S.z<-2.9
+ inside.visible=true
  sun.intensity=(1-mix)*(.14+3.68*day)
  skyLight.intensity=(1-mix)*(.45+.58*day)
  rim.intensity=(1-mix)*(1.02+.55*day)
@@ -524,5 +617,5 @@ function lighting(dt,y){
  torch.intensity=8*mix;lamp.intensity=15*mix
  torch.position.set(S.x,y+1.63,S.z)
  lamp.position.set(S.x-2.2*sin(S.yaw),y+1.95,S.z-2.2*cos(S.yaw))
- animateNest(elapsed,S.x,S.z,mix)
+ animateNest(elapsed,S,mix)
 }

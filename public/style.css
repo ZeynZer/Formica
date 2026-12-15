@@ -96,3 +96,32 @@ body.photo>#restore{display:flex}
 #actions{width:140px;height:129px}
 #dig{font-size:11px}
 }
+#depth,#digtools{position:fixed;left:50%;transform:translateX(-50%);background:#201c10e8}
+#depth{top:calc(var(--top) + 71px);font-size:14px;color:var(--gold);padding:4px 14px;pointer-events:none}
+#digtools{bottom:calc(var(--bottom) + 12px);width:min(310px,42vw);padding:5px 12px 3px;border-radius:22px;font-size:14px}
+#digtools div{display:flex;align-items:center;justify-content:space-between;gap:7px}
+#digtools button{background:#ffffff16;border-radius:15px;min-height:34px;padding:4px 12px;min-width:69px}
+#digtools b{color:var(--gold);white-space:nowrap}
+#digtools span{font-size:20px}
+#slope{flex:1;min-width:40px;height:34px;accent-color:#ffc664;cursor:ew-resize}
+body.photo #digtools,body.photo #depth{display:none}
+@media(max-width:600px){
+ #digtools{bottom:calc(var(--bottom) + 163px);width:min(83vw,310px)}
+ #depth{top:calc(var(--top) + 60px);left:auto;right:var(--right);transform:none}
+ #toast{bottom:39%}
+}
+@media(max-height:500px){
+ #depth{top:calc(var(--top) + 57px)}
+ #digtools{bottom:var(--bottom);font-size:12px;width:clamp(207px,36vw,293px)}
+ #digtools button{padding:3px 6px;min-width:52px}
+ #toast{bottom:32%}
+}
+#digtools svg{width:17px;height:17px;color:var(--gold)}
+#digtools input{margin:0 2px}
+#digtools input::-webkit-slider-thumb{height:22px;width:22px}
+@media(max-height:500px){
+#digtools{padding:4px 10px 0}
+#digtools button{min-height:30px}
+#digtools input{height:29px}
+#build{bottom:var(--bottom)}
+}

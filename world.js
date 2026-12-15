@@ -62,17 +62,6 @@ export let rim=new T.DirectionalLight(0xffdfae,1.6);rim.position.set(-4,3,-7);ou
 export const sky=mesh(outside,new T.CylinderGeometry(44,44,69,96,1,true),new T.MeshBasicMaterial({map:tex('woods'),side:T.BackSide,fog:false}))
 sky.castShadow=false;sky.rotation.y=-.99
 export const ground=(x,z)=>(.04*sin(x*3+z)+.036*cos(z*2.7-x)+.068*sin(z+x*.6)+.02*sin(5*x-4*z))*Math.min(1,hypot(x,z)*.4)
-const terrain=mesh(outside,grid(138,138,(u,v)=>{let x=40*u-20,z=40*v-20;return [x,ground(x,z),z]}),dirt(10))
-terrain.castShadow=false
-const surface=terrain.geometry,indices=surface.index.array,kept=[]
-for(let i=0;i<indices.length;i+=3){
- let v=surface.attributes.position
- let x=(v.getX(indices[i])+v.getX(indices[i+1])+v.getX(indices[i+2]))/3
- let z=(v.getZ(indices[i])+v.getZ(indices[i+1])+v.getZ(indices[i+2]))/3
- if(Math.abs(x)<1.76&&z<-4.56&&z>-8.9)continue
- kept.push(indices[i],indices[i+1],indices[i+2])
-}
-surface.setIndex(kept)
 const soil=group(outside),plants=group(outside)
 const stones=[0xa6937e,0x76604a,0x63554b,0x46362c,0x92755c,0x543b24].map(c=>mat(c,{roughness:.89}))
 const green=[0x86a820,0x546d17,0x97ad2f,0x55661a].map(c=>mat(c,{roughness:.89}))
@@ -94,12 +83,6 @@ for(let i=0;i<185;i++){
  let t=V(x,ground(x,z)+.035,z)
  for(let j=0;j<3;j++){a+=r(-.6,.6);let u=t.clone().add(V(s*sin(a)/3,0,s*cos(a)/3));u.y=ground(u.x,u.z)+.037;rod(soil,wood,t,u,.05*s);t=u}
 }
-// The dark recess is a continuous arch with a soil apron.
-let arch=grid(74,38,(u,v)=>{
- let a=u*PI,d=1+v*1.9+.08*sin(4*a+v*7)*v+.03*rand()
- return [-cos(a)*1.65*d,sin(a)*(1.96+1.15*sin(PI*v)-2.15*v*v)*d**.15-.13,-4.8-v*5.4+.12*sin(5*a+v*18)+rand()*.1]
-})
-mesh(outside,arch,dirt(3))
 for(let i=0;i<600;i++){
  let a=r(0,PI),v=rand()**2*.78,s=r(.04,.31)
  let x=-cos(a)*1.65*(1+1.9*v),y=sin(a)*(1.96+1.15*sin(PI*v)-2.15*v*v)-.13,z=-4.8-v*5.4
@@ -183,10 +166,15 @@ for(let j=0;j<90;j++){
 }
 batch(details);batch(soil);batch(plants)
 export const wind={value:0}
+export const holes=new T.DataTexture(new Uint8Array(128*128),128,128,T.RedFormat)
+holes.needsUpdate=true
 // Cut back foliage in the camera's immediate line of sight.
-for(let o of [...plants.children,...soil.children]){
- if(o.material.transparent)continue
+for(let o of [...plants.children,...soil.children,...details.children]){
+ if(!o.material.isMeshStandardMaterial)continue
  o.material.onBeforeCompile=shader=>{
+ shader.uniforms.holes={value:holes}
+ shader.vertexShader='varying vec3 localPos;\n'+shader.vertexShader.replace('#include <project_vertex>', 'localPos=(modelMatrix*vec4(transformed,1.)).xyz;\n#include <project_vertex>')
+ shader.fragmentShader='uniform sampler2D holes; varying vec3 localPos;\n'+shader.fragmentShader
  if(leaves.includes(o.material)){
  shader.uniforms.wind=wind
  shader.vertexShader='uniform float wind;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
@@ -200,7 +188,7 @@ for(let o of [...plants.children,...soil.children]){
  }
  shader.fragmentShader=shader.fragmentShader.replace('#include <clipping_planes_fragment>',`
  #include <clipping_planes_fragment>
- if(vViewPosition.z < 1.8 || (vViewPosition.z < 4.2 && length(vViewPosition.xy) < .31*vViewPosition.z)) discard;
+ if(texture2D(holes,localPos.xz/20.+.5).r>.5)discard;\n if(vViewPosition.z < 1.9 || (vViewPosition.z < 5.4 && length(vViewPosition.xy) < .31*vViewPosition.z)) discard;
  `)
  }
 }
@@ -218,15 +206,3 @@ for(let i=0;i<11;i++){
 }
 glow(rays,4.6,5.1,-8,14,0xffd26a,.56)
 glow(rays,4.6,5.1,-8,5,0xffecb2,.8)
-
-// Broken canopy light, damp earth in the shade.
-terrain.material.onBeforeCompile=s=>{
- s.vertexShader='varying vec3 soilPos;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n soilPos=position;')
- s.fragmentShader='varying vec3 soilPos;\n'+s.fragmentShader.replace('#include <opaque_fragment>',`
- vec2 q=soilPos.xz;
- float fleck=.5+.24*sin(q.x*3.+sin(q.y*4.))+.16*cos(q.y*2.+q.x)+.14*sin(q.y*6.-q.x*3.);
- float ao=smoothstep(.15,2.4,length(vec2(q.x*.74,q.y+5.25)));
- outgoingLight*=mix(.48,1.07,smoothstep(.23,.72,fleck))*(.36+.64*ao);
- #include <opaque_fragment>
- `)
-}

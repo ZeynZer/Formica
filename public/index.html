@@ -43,6 +43,11 @@
 <button id="build" class="glass" hidden><svg><use href="#nest"/></svg> Aménager</button>
 <div id="task" hidden><span></span><i></i></div>
 <div id="toast"></div>
+<div id="depth" class="glass" hidden></div>
+<div id="digtools" class="glass" hidden>
+ <div><button id="flat" aria-label="Revenir à plat">À plat</button><b id="incline">0°</b><button id="width" aria-label="Changer la largeur">Normal</button></div>
+ <div><svg viewBox="0 0 24 24"><path d="M5 5L19 19M7 19H19V7"/></svg><input id="slope" aria-label="Pente du tunnel en degrés" type="range" min="-90" max="85" value="0"><svg viewBox="0 0 24 24"><path d="M5 19L19 5M7 5H19V17"/></svg></div>
+</div>
 <dialog id="panel"><div><h2></h2><button id="close" aria-label="Fermer">×</button></div><article></article></dialog>
 <div id="load">FORMICA<small>Exploration de la clairière…</small></div>
 <script src="game.js" defer></script></body></html>
