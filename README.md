@@ -1,5 +1,7 @@
 # Formica
 
+**[Jouer à Formica dans le navigateur](https://zeynzer.github.io/Formica/public/)**
+
 ![Formica en jeu](apercu.jpg)
 
 Jeu 3D en français pour navigateur récent avec WebGL 2. La version prête à héberger est dans `public/`. Servez ce dossier par HTTPS pour l’installation et la mise en cache hors ligne. Conservez le même domaine pour retrouver la progression. La sauvegarde reste dans le stockage local du navigateur.
