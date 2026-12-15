@@ -8,13 +8,14 @@ Jeu 3D en français pour navigateur récent avec WebGL 2. La version prête à h
 
 ## Jouer
 
-- Sur téléphone, faites glisser le joystick à gauche pour marcher et le décor pour orienter la caméra. Le bouton de course active ou désactive le sprint.
-- Touchez la main pour rejoindre la ressource la plus proche et la récolter. Les feuilles et le nectar réapparaissent au bout de 32 secondes.
-- Touchez la pelle pour rejoindre le nid et ouvrir la première galerie. Chaque galerie coûte trois feuilles. Sous terre, orientez la caméra vers une paroi et touchez la pelle. Si cette direction est déjà ouverte, la fourmi sélectionne un côté libre de la salle.
-- Touchez **Colonie** dans une galerie vide pour bâtir une nurserie, une champignonnière ou une réserve de nectar. Les ouvrières et les bâtiments produisent des ressources toutes les 20 secondes en jeu. Le niveau augmente les récoltes et accélère le creusement.
-- Le bouton de carte montre le plan du nid. Sous terre, le bouton en forme de nid permet de retourner à la surface.
-- Au clavier, utilisez les flèches, ZQSD ou WASD, Maj pour courir, E pour récolter ou sortir, Espace pour creuser et M pour afficher la carte. Faites glisser la souris pour regarder autour de vous.
-- Pour améliorer les performances, sélectionnez la qualité Éco dans les réglages.
+- Sur téléphone, faites glisser le joystick pour marcher et le décor pour orienter la caméra. Pincez pour zoomer et touchez deux fois le décor pour recentrer la vue. La caméra adapte sa hauteur dans la rampe et les passages étroits.
+- Touchez la main pour rejoindre la ressource la plus proche et la récolter. Les feuilles et le nectar réapparaissent au bout de 32 secondes. La récolte au passage est disponible dans les réglages.
+- Pour commencer, touchez la pelle ou marchez dans l’entrée. La fourmi descend la pente vers la chambre de la reine. Pour ouvrir une galerie, visez une paroi et touchez **Creuser**. Si la direction est déjà ouverte, la fourmi sélectionne un côté libre de la salle.
+- Chaque galerie coûte trois feuilles au début du chantier. La fourmi avance à mesure que la terre se dégage. Utilisez **Pause** ou bougez le joystick pour interrompre le travail. **Reprendre** permet de poursuivre le même chantier sans repayer.
+- Dans une galerie vide, touchez **Aménager** pour bâtir une nurserie, une champignonnière ou une réserve de nectar. Dans **Colonie → Équipe**, répartissez vos groupes de cinq ouvrières. Les ressources sont produites toutes les 20 secondes en jeu. Dans **Évolution**, augmentez le rendement de chaque récolte, accélérez le creusement ou choisissez une carapace.
+- Touchez une salle sur la carte pour la rejoindre à pied. Le bouton du nid ramène la fourmi à la clairière par les galeries et la pente.
+- Au clavier, utilisez les flèches, ZQSD ou WASD, Maj pour courir, E pour récolter ou sortir, Espace pour creuser ou interrompre le chantier, M pour la carte et R pour recentrer la vue. La molette règle le zoom.
+- Les réglages permettent de masquer l’interface pour une photo, de figer la lumière du matin et d’ajuster la sensibilité de la caméra. La qualité **Haute** active les effets de profondeur et de lumière. **Auto** adapte la résolution aux performances. **Éco** allège le rendu.
 
 ## Développement
 

@@ -23,7 +23,7 @@ export function ant(parent,small=false){
  }
  head.position.set(0,.432,-.68)
  piece(head,chitin,0,0,0,.29,.26,.278)
- const antennae=[],legs=[]
+ const antennae=[],legs=[],jaws=[]
  for(let side of [-1,1]){
  let s=side
  piece(head,eye,s*.25,.068,-.066,.062,.088,.093)
@@ -32,7 +32,7 @@ export function ant(parent,small=false){
  rod(a,body,V(.195*s,.19,-.31),V(.336*s,.144,-.67),.017)
  piece(a,joint,.336*s,.144,-.67,.019,.02,.055)
  antennae.push(a)
- piece(head,body,s*.116,-.098,-.276,.066,.059,.14).rotation.y=.52*s
+ jaws.push(piece(head,body,s*.116,-.098,-.276,.066,.059,.14))
  for(let i=0;i<3;i++){
  let start=V(.113*s,.39,-.365+i*.19)
  let links=Array.from({length:small?3:4},()=>rod(root,chitin,V(),V(0,1,0),.02))
@@ -43,6 +43,7 @@ export function ant(parent,small=false){
  let phase=0
  function animate(t,speed,dig,dt){
  phase+=dt*speed*12
+ jaws.forEach((j,i)=>j.rotation.y=(i?1:-1)*(.49+(dig?.46*sin(t*24):.09*cos(t*4))))
  torso.position.y=sin(t*3)*.008+speed*.022*sin(phase*2)
  head.rotation.x=.18+sin(t*2)*.08+(dig?.54+.34*sin(t*24):0)
  torso.rotation.z=.034*speed*cos(phase)
@@ -59,5 +60,36 @@ export function ant(parent,small=false){
  }
  }
  animate(0,0,false,0)
- return {root,animate}
+ const shell=[]
+ if(!small){
+ const palette=new Map()
+ root.traverse(o=>{
+ if(o.material===body||o.material===chitin||o.material===joint){
+ let src=o.material
+ if(!palette.has(src)){
+ let m=src.clone();m.onBeforeCompile=src.onBeforeCompile
+ palette.set(src,m);shell.push([m,src===body?0:src===chitin?1:2])
+ }
+ o.material=palette.get(src)
+ }
+ })
+ }
+ function skin(k){
+ const colors=({classic:[0x1d0c0a,0x33100a,0x631c09],copper:[0x7d290c,0xa13c11,0xd36521],onyx:[0x081323,0x121c32,0x344c5e]})[k]
+ for(let [m,i] of shell)m.color.set(colors[i])
+ }
+ return {root,animate,skin}
+}
+
+// A thin glossy shell picks up soft sky and ground reflections along its edges.
+for(const m of [chitin,body,eye,joint]){
+ m.onBeforeCompile=s=>{
+ s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>',`
+ vec3 reflection=reflect(-normalize(vViewPosition),normal);
+ float edge=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);
+ float strip=smoothstep(.53,.98,reflection.y);
+ outgoingLight+=vec3(.46,.61,.68)*(.025+edge*.46)*strip+vec3(.32,.092,.026)*edge;
+ #include <opaque_fragment>
+ `)
+ }
 }

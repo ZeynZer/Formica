@@ -69,3 +69,30 @@ header{height:44px}#colony{height:43px;gap:8px;padding-right:12px}#crest{width:4
 #joy,#actions{bottom:var(--bottom)}#joy{width:103px;height:103px}#actions{width:146px;height:132px}
 #mission{font-size:14px}#target{font-size:13px;gap:7px}#target span{width:29px;height:29px}
 }
+#task{position:fixed;left:50%;bottom:calc(var(--bottom) + 32px);pointer-events:none;transform:translateX(-50%);background:linear-gradient(170deg,#353221ee,#17160ff2);color:#fff3cb;font-size:15px;box-shadow:0 3px 20px #0006;padding:10px 24px 12px;border:1px solid #fff3cc61;border-radius:20px;overflow:hidden;white-space:nowrap}
+#task i{display:block;position:absolute;bottom:0;left:0;height:4px;background:linear-gradient(90deg,#ffad41,#fff692)}
+#toast{bottom:23%}
+article button span{flex:none}
+article button:active{background:#97743966}
+@media(max-width:600px){#task{bottom:calc(var(--bottom) + 165px);font-size:13px}#toast{bottom:34%}}
+@media(max-height:500px){#task{bottom:var(--bottom);font-size:12px;padding:8px 14px}#toast{bottom:18%}}
+#build{position:fixed;bottom:calc(var(--bottom) + 22px);left:50%;transform:translateX(-50%);padding:10px 18px;font-size:15px;gap:8px;color:var(--gold);border-color:#ffda88a3}
+#build[hidden]{display:none}
+#task:not(.work) i{display:none}
+@media(max-width:600px){#build{bottom:calc(var(--bottom) + 166px);font-size:13px}}
+.summary{display:flex;align-items:center;justify-content:center;gap:7px;background:#100e0877;border-radius:22px;padding:8px;margin:12px auto}
+.tabs{display:flex;background:#141910;padding:4px;border-radius:14px;gap:3px;margin:10px 0}
+.tabs button{margin:0;border:0;justify-content:center;padding:9px 5px;background:none;font-size:14px;color:#d9d4b8}
+.tabs .active{color:#30220d;background:linear-gradient(#ffdf94,#f4b745)}
+#notice{color:#ffb189}
+.swatch{display:inline-block;width:16px;height:16px;margin-right:10px;vertical-align:middle;border-radius:50%;border:1px solid #fff4bf54;background:radial-gradient(circle at 30% 30%,#ffd1a0,#562710,#130603)}
+.swatch.copper{background:radial-gradient(circle at 30% 30%,#ffe8ba,#de6017,#712404)}
+.swatch.onyx{background:radial-gradient(circle at 30% 30%,#bfdffb,#263b55,#080e15)}
+#restore{position:fixed;top:var(--top);right:var(--right);font-size:27px;width:42px;height:42px;display:none;opacity:.65}
+body.photo>header,body.photo>#build,body.photo>#joy,body.photo>#actions,body.photo>#target,body.photo>#mission,body.photo>#task,body.photo>#toast{display:none!important}
+body.photo>#restore{display:flex}
+@media(max-width:365px){
+#joy{width:93px;height:93px}
+#actions{width:140px;height:129px}
+#dig{font-size:11px}
+}
