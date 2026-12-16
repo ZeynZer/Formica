@@ -1,4 +1,4 @@
-const cache='formica-v4.1'
+const cache='formica-v4.2'
 const files=['./','index.html','game.js','style.css','font.woff2','leaf.jpg','woods.jpg','earth.jpg','height.jpg','icon-192.png','icon-512.png','manifest.webmanifest']
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  const store=await caches.open(cache)

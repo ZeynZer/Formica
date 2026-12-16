@@ -1,3 +1,4 @@
+import {bindStick} from './controls.js'
 import {cutaway} from './slice.js'
 import {atlas} from './atlas.js'
 import {prepare,limit,tickCrew,dispatch,crewStatus} from './workers.js'
@@ -115,10 +116,11 @@ function faceAngle(target,current,k){
 }
 function work(dt,x,z,l){
  if(keys.arrowup||keys.arrowdown)setPitch(pitchDig+(keys.arrowup?1:-1)*Math.max(1,dt*62))
- // The camera is the forward direction. A joystick overrides it by any angle.
+ // Read the left stick in the camera frame after the right stick turns it.
  let heading=l>.12?Math.atan2(-x,-z):S.yaw
- S.angle=faceAngle(heading,S.angle,dt*14)
- if(cos(S.angle-heading)<.9)return 0
+ S.angle=faceAngle(heading,S.angle,dt*(l>.12?21:14))
+ // A manual turn must keep moving even while the body catches up.
+ if(l<=.12&&cos(S.angle-heading)<.9)return 0
  let pitch=pitchDig*PI/180
  let speed=(2.65+.46*S.tool+Math.min(level-1,15)*.042)*(l>.12?Math.max(.32,l):1)
  let step=dt*speed
@@ -262,26 +264,25 @@ let shovelPress=null
 const shovel=$('#dig')
 function releaseShovel(){
  if(!shovelPress)return
+ resetShovelContact()
  shovelPress=null
  shovel.classList.remove('steering')
  shovel.style.removeProperty('--dx')
  shovel.style.removeProperty('--dy')
 }
-shovel.onpointerdown=e=>{
- if(e.button!==0||shovelPress||panel.open)return
- if(auto){halt();return}
+function startShovel(e,time){
+ if(shovelPress||panel.open)return false
+ if(auto){halt();return false}
  const started=!digging
  if(started)dig()
- if(!digging)return
- shovel.setPointerCapture(e.pointerId)
+ if(!digging)return false
  // Anchor at the thumb, even when the press starts near the button edge.
- shovelPress={id:e.pointerId,time:e.timeStamp,started,x:e.clientX,y:e.clientY,
+ shovelPress={time,started,x:e.clientX,y:e.clientY,
   radius:shovel.offsetWidth*.42,dx:0,dy:0,moved:false}
  shovel.classList.add('steering')
 }
-shovel.onpointermove=e=>{
+function moveShovel(e){
  const p=shovelPress
- if(p?.id!==e.pointerId)return
  const x=e.clientX-p.x,y=e.clientY-p.y,d=hypot(x,y)
  // Ignore resting thumb jitter. Ease into turns and cap the rate beyond the rim.
  const amount=clamp((d-6)/(p.radius-6))
@@ -298,16 +299,11 @@ function steerShovel(dt){
  S.yaw-=dx*2.35*dt*S.sensitivity
  S.tilt=tilt=clamp(tilt+dy*1.35*dt*S.sensitivity,-.44,.95)
 }
-shovel.onpointerup=e=>{
+const resetShovelContact=bindStick(shovel,startShovel,moveShovel,(time,cancelled)=>{
  const p=shovelPress
- if(p?.id!==e.pointerId)return
- if(p.started&&!p.moved&&e.timeStamp-p.time<380)releaseShovel()
+ if(!cancelled&&p.started&&!p.moved&&time-p.time<380)releaseShovel()
  else halt()
-}
-shovel.onpointercancel=shovel.onlostpointercapture=e=>{
- if(shovelPress?.id===e.pointerId)halt()
-}
-shovel.oncontextmenu=e=>e.preventDefault()
+})
 shovel.onclick=e=>{if(e.detail===0&&!e.pointerType)dig()}
 $('#slope').oninput=e=>{setPitch(+e.target.value);S.slope=pitchDig}
 $('#flat').onclick=()=>{setPitch(0);S.slope=0}
@@ -318,19 +314,20 @@ $('#width').onclick=()=>{S.width=S.width===1.85?2.65:S.width>2?1.39:1.85;lastBru
 widthLabel()
 $('#collect').onclick=()=>{halt();gather()}
 $('#sprint').onclick=()=>{run=!run;$('#sprint').classList.toggle('on',run);say(run?'Course activée':'Marche')}
-let jx=0,jz=0,keys={},joy=$('#joy'),pad
+let jx=0,jz=0,keys={}
+const joy=$('#joy'),knob=$('#stick')
 function reset(){
  if(shovelPress)halt()
- cancelTap();fingers.clear();keys={};pad=null;jx=jz=0;$('#stick').style.transform='none'
+ cancelTap();fingers.clear();keys={};resetJoyContact();centerStick()
+}
+function centerStick(){
+ jx=jz=0;knob.style.transform='none'
 }
 function stick(e){
- if(e.pointerId!==pad)return
- let b=joy.getBoundingClientRect(),x=e.clientX-b.x-b.width/2,z=e.clientY-b.y-b.height/2,k=b.width*.3,l=Math.max(k,hypot(x,z))
- jx=x/l;jz=z/l;$('#stick').style.transform='translate('+jx*k+'px,'+jz*k+'px)'
+ const b=joy.getBoundingClientRect(),x=e.clientX-b.x-b.width/2,z=e.clientY-b.y-b.height/2,k=b.width*.3,l=Math.max(k,hypot(x,z))
+ jx=x/l;jz=z/l;knob.style.transform='translate('+jx*k+'px,'+jz*k+'px)'
 }
-joy.onpointerdown=e=>{joy.setPointerCapture(e.pointerId);pad=e.pointerId;stick(e)}
-joy.onpointermove=stick
-joy.onlostpointercapture=()=>{pad=null;jx=jz=0;$('#stick').style.transform='none'}
+const resetJoyContact=bindStick(joy,stick,stick,centerStick)
 let dragged=false,touchOrigin,pendingTap,biteAt=-5,bite,holdTime
 const fingers=new Map()
 function recenter(){tilt=S.tilt=0;S.yaw=S.angle;save()}
