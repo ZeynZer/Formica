@@ -75,4 +75,18 @@ import {PerspectiveCamera,Vector3} from 'three'
  for(let i=0;i<80;i++)frame()
  assert.equal(cam.near,.045)
 }
-console.log('Workers, saved galleries, wall clearance and zoom OK')
+{
+ const cam=new PerspectiveCamera(54,2,.045,100)
+ const s={...queen,yaw:0,zoom:1,slope:45}
+ const follow=tracker()
+ const aim=vertical=>follow(cam,s,{air:()=>4},1/60,vertical,true,0,false)
+ for(let i=0;i<60;i++)aim(0)
+ const upward=cam.rotation.x
+ assert.ok(upward>0)
+ for(let i=0;i<60;i++)aim(3)
+ assert.ok(Math.abs(cam.rotation.x-upward)<.001)
+ s.slope=-60
+ for(let i=0;i<100;i++)aim(-2)
+ assert.ok(cam.rotation.x<0)
+}
+console.log('Workers, saved galleries, wall clearance, aim and zoom OK')

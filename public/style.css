@@ -109,6 +109,7 @@ body.photo>#restore{display:flex}
 #digtools div{display:flex;align-items:center;justify-content:space-between;gap:7px}
 #digtools button{background:#ffffff16;border-radius:15px;min-height:34px;padding:4px 12px;min-width:69px}
 #digtools b{color:var(--gold);white-space:nowrap}
+#incline:before{content:'';display:inline-block;vertical-align:-.13em;width:1em;height:1em;margin-right:.35em;background:currentColor;clip-path:polygon(0 42%,66% 42%,43% 19%,56% 6%,100% 50%,56% 94%,43% 81%,66% 58%,0 58%);transform:rotate(var(--pitch,0deg))}
 #digtools span{font-size:20px}
 #slope{flex:1;min-width:40px;height:34px;accent-color:#ffc664;cursor:ew-resize}
 body.photo #digtools,body.photo #depth{display:none}

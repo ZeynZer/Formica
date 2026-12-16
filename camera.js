@@ -8,9 +8,12 @@ export function tracker(){
   const portrait=cam.aspect<.86
   const depth=clamp((-s.y-.1)/3.7)
   const desired=clamp(ease(portrait?5.85:4.85,portrait?4.8:4.05,depth)*s.zoom,2.4,14)
-  // Look down the tunnel from above the abdomen, even on steep slopes.
-  const incline=digging?Math.atan2(-vertical,2.4):-clamp(vertical*.16,-.45,.68)
-  const target=clamp((portrait?.39:.43)+tilt+incline,-.62,1.42)
+  // Use the excavation angle directly. Velocity changes with walking speed
+  // and would deflect the camera when using both sticks together.
+  const overhead=portrait?.39:.43
+  const target=digging
+   ?clamp(overhead*(1-Math.abs(s.slope)/90)-s.slope*Math.PI/180,-1.44,1.49)
+   :clamp(overhead+tilt-clamp(vertical*.16,-.45,.68),-.62,1.42)
   const heading=s.yaw
   if(radius===undefined){radius=desired;pitch=target;yaw=heading;lift=s.y}
   const blend=k=>1-Math.exp(-dt*k)

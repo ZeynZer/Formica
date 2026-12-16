@@ -61,7 +61,7 @@ function update(){
 const follow=tracker()
 const portal=point(0,0,LIP)
 let auto=null,digging=false,run=false,tilt=S.tilt||0,elapsed=0,production=0,orbit=0
-let leg=0,pitchDig=0,nextSound=0,lastBrush=null,fall=0,newSoil=false,vertical=0
+let leg=0,aimPitch=0,nextSound=0,lastBrush=null,fall=0,newSoil=false,vertical=0
 const dist=p=>distance(S,p.y===undefined?{...p,y:0}:p)
 const onRamp=()=>!S.under&&S.z<=LIP
 const position=()=>S.sites.findIndex(p=>dist(p)<2.65)
@@ -99,36 +99,39 @@ function gather(){
  say('+'+n+(target.dew?' nectar':' feuilles'));update()
 }
 function setPitch(value){
- pitchDig=clamp(Math.round(value),-90,85)
- if(abs(pitchDig)<4)pitchDig=0
- S.slope=pitchDig;$('#slope').value=pitchDig
- txt('#incline',pitchDig===0?'À plat':(pitchDig>0?'+':'')+pitchDig+'°')
+ // Accumulate small movements even within the level snap zone at high FPS.
+ aimPitch=clamp(value,-90,85)
+ S.slope=abs(aimPitch)<3?0:aimPitch
+ const degrees=Math.round(S.slope)
+ $('#slope').value=degrees
+ $('#incline').style.setProperty('--pitch',-degrees+'deg')
+ txt('#incline',degrees===0?'À plat':(degrees>0?'+':'')+degrees+'°')
 }
 function dig(){
  if(panel.open)return
  if(auto||digging){halt();return}
  if(fall>.1)return
  digging=true;lastBrush=null
- setPitch(S.under?(S.slope??0):-49);S.slope=pitchDig
+ setPitch(S.under?(S.slope??0):-49)
 }
 function faceAngle(target,current,k){
  return current+Math.atan2(sin(target-current),cos(target-current))*Math.min(1,k)
 }
 function work(dt,x,z,l){
- if(keys.arrowup||keys.arrowdown)setPitch(pitchDig+(keys.arrowup?1:-1)*Math.max(1,dt*62))
+ if(keys.arrowup||keys.arrowdown)setPitch(aimPitch+(keys.arrowup?1:-1)*dt*62)
  // Read the left stick in the camera frame after the right stick turns it.
  let heading=l>.12?Math.atan2(-x,-z):S.yaw
  S.angle=faceAngle(heading,S.angle,dt*(l>.12?21:14))
  // A manual turn must keep moving even while the body catches up.
  if(l<=.12&&cos(S.angle-heading)<.9)return 0
- let pitch=pitchDig*PI/180
+ let pitch=S.slope*PI/180
  let speed=(2.65+.46*S.tool+Math.min(level-1,15)*.042)*(l>.12?Math.max(.32,l):1)
  let step=dt*speed
  let a=S.x-step*sin(heading)*cos(pitch),b=S.z-step*cos(heading)*cos(pitch),y=S.y+step*sin(pitch)
  const open=hypot(a,b)<7.8&&b>-4.7
  // Beyond the playable clearing keep a roof over the underground network.
  if(!open)y=Math.min(S.y>=-4.1?S.y-step*.58:-4.1,y)
- if(open&&y>ground(a,b)&&pitchDig>0){
+ if(open&&y>ground(a,b)&&pitch>0){
   halt();say('Nouvelle sortie dans la clairière');return 0
  }
  const next=point(a,y,b)
@@ -144,7 +147,7 @@ function work(dt,x,z,l){
   if(newSoil&&elapsed>nextSound){tone(126+Math.random()*36,.14,30);nextSound=elapsed+.16}
  }
  S.x=a;S.z=b;S.y=y
- if(earth.floor(a,y+.5,b,1.66)===null&&pitchDig<=0){
+ if(earth.floor(a,y+.5,b,1.66)===null&&pitch<=0){
   halt();breakthrough()
  }
  return speed*.34
@@ -252,7 +255,7 @@ function settings(){
  option('Effets sonores',S.sound?'Activés':'Désactivés',()=>{S.sound=!S.sound;save();settings()})
  option('Qualité graphique',S.quality,()=>{S.quality=({Auto:'Éco','Éco':'Haute',Haute:'Auto'})[S.quality];save();resize();settings()})
  if(document.fullscreenEnabled)option('Plein écran',document.fullscreenElement?'Quitter':'Activer',()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen())
- article.insertAdjacentHTML('beforeend','<p><b>Comment jouer</b><br>Déplacez le joystick ou utilisez ZQSD, WASD ou les flèches. Faites glisser le décor pour tourner la caméra.</p><p>'+icon('run')+' Course · Maj　'+icon('hand')+' Récolte · E</p><p>'+icon('shovel')+' Creuser · Espace. Touchez la terre pour la retirer par petites touches ou maintenez le doigt pour creuser sur place. Maintenez la pelle pour avancer en creusant. Glissez à gauche ou à droite pour tourner, vers le haut ou le bas pour incliner la vue. Ramenez le pouce au centre pour aller droit. Relâchez pour arrêter. Un appui bref lance le creusement automatique. Touchez Pause pour vous arrêter. Faites glisser la pente vers le bas ou le haut. Au clavier, utilisez F pour la largeur et les flèches haut et bas pour la pente. Le bouton du nid guide la fourmi vers la surface. Pincez ou utilisez − et + pour régler le zoom. Touchez deux fois le décor pour recentrer. La carte montre vos tunnels, les chantiers orange et les cavités découvertes. Touchez un passage pour le rejoindre. Touchez Colonie pour bâtir et recruter.</p><p><b>Installer le jeu</b><br>Dans le menu du navigateur ou le menu Partager sur iPhone, choisissez « Sur l’écran d’accueil » ou « Installer ».</p>')
+ article.insertAdjacentHTML('beforeend','<p><b>Comment jouer</b><br>Déplacez le joystick ou utilisez ZQSD, WASD ou les flèches. Faites glisser le décor pour tourner la caméra.</p><p>'+icon('run')+' Course · Maj　'+icon('hand')+' Récolte · E</p><p>'+icon('shovel')+' Creuser · Espace. Touchez la terre pour la retirer par petites touches ou maintenez le doigt pour creuser sur place. Maintenez la pelle pour avancer en creusant. Glissez à gauche ou à droite pour tourner. Poussez la pelle vers le haut pour regarder et creuser vers le haut, vers le bas pour descendre. Ramenez le pouce au centre pour garder la pente ou touchez À plat pour creuser à l’horizontale. Relâchez pour arrêter. Un appui bref lance le creusement automatique. Touchez Pause pour vous arrêter. Faites glisser la pente vers le bas ou le haut. Au clavier, utilisez F pour la largeur et les flèches haut et bas pour la pente. Le bouton du nid guide la fourmi vers la surface. Pincez ou utilisez − et + pour régler le zoom. Touchez deux fois le décor pour recentrer. La carte montre vos tunnels, les chantiers orange et les cavités découvertes. Touchez un passage pour le rejoindre. Touchez Colonie pour bâtir et recruter.</p><p><b>Installer le jeu</b><br>Dans le menu du navigateur ou le menu Partager sur iPhone, choisissez « Sur l’écran d’accueil » ou « Installer ».</p>')
  panel.scrollTop=savedScroll
 }
 $('#restore').onclick=()=>document.body.classList.remove('photo')
@@ -297,7 +300,9 @@ function steerShovel(dt){
  if(!shovelPress)return
  const {dx,dy}=shovelPress
  S.yaw-=dx*2.35*dt*S.sensitivity
- S.tilt=tilt=clamp(tilt+dy*1.35*dt*S.sensitivity,-.44,.95)
+ // Screen Y increases downwards. Ignore thumb drift on horizontal turns.
+ const rise=Math.max(0,abs(dy)-.08)/.92
+ if(rise)setPitch(aimPitch-Math.sign(dy)*rise*100*dt*S.sensitivity)
 }
 const resetShovelContact=bindStick(shovel,startShovel,moveShovel,(time,cancelled)=>{
  const p=shovelPress
@@ -305,8 +310,8 @@ const resetShovelContact=bindStick(shovel,startShovel,moveShovel,(time,cancelled
  else halt()
 })
 shovel.onclick=e=>{if(e.detail===0&&!e.pointerType)dig()}
-$('#slope').oninput=e=>{setPitch(+e.target.value);S.slope=pitchDig}
-$('#flat').onclick=()=>{setPitch(0);S.slope=0}
+$('#slope').oninput=e=>setPitch(+e.target.value)
+$('#flat').onclick=()=>setPitch(0)
 function widthLabel(){
  txt('#width',S.width===1.85?'Normal':S.width>2?'Large':'Fin')
 }
@@ -386,7 +391,8 @@ gl.domElement.onpointermove=e=>{
   dragged=true;cancelTap()
  }
  S.yaw-=x*.006*S.sensitivity
- S.tilt=tilt=clamp(tilt+y*.0046*S.sensitivity,-.44,.95)
+ if(digging)setPitch(aimPitch-y*.0046*180/PI*S.sensitivity)
+ else S.tilt=tilt=clamp(tilt+y*.0046*S.sensitivity,-.44,.95)
 }
 gl.domElement.onpointercancel=()=>{dragged=true;cancelTap()}
 gl.domElement.onlostpointercapture=e=>{
@@ -508,7 +514,7 @@ function frame(dt){
  let y=S.y
  lighting(dt,y)
  hero.root.rotation.order='YXZ'
- hero.root.rotation.x=clamp(Math.atan2(vertical,Math.max(1.7,speed*3.1)),-1.23,1.23)
+ hero.root.rotation.x=digging?S.slope*PI/180:clamp(Math.atan2(vertical,Math.max(1.7,speed*3.1)),-1.23,1.23)
  hero.root.position.set(S.x,y,S.z);hero.root.rotation.y=S.angle
  hero.animate(elapsed,speed,digging||elapsed-biteAt<.33,dt)
  bits.visible=digging&&newSoil||elapsed-biteAt<.48
