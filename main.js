@@ -53,7 +53,7 @@ function update(){
  level=1+Math.floor(points/15)
  txt('#level','Niv. '+level);$('#xp').style.width=(points%15)/.15+'%'
  for(let k of ['food','dew','pop'])txt('#'+k,S[k])
- ;[goal,hint]=S.dug<1?['Premier tunnel','Touchez la pelle puis dirigez']:!nursery?['La nouvelle génération','Construire une nurserie']:S.pop<10?['Renforts','Recruter des fourmis  '+S.pop+'/10']:!farm?['Cultiver sous terre','Créer une champignonnière']:!well?['Réserves du nid','Créer une réserve de nectar']:['Empire souterrain','Creuser · '+Math.floor(S.dug)+' cm']
+ ;[goal,hint]=S.dug<1?['Premier tunnel','Maintenez la pelle et glissez']:!nursery?['La nouvelle génération','Construire une nurserie']:S.pop<10?['Renforts','Recruter des fourmis  '+S.pop+'/10']:!farm?['Cultiver sous terre','Créer une champignonnière']:!well?['Réserves du nid','Créer une réserve de nectar']:['Empire souterrain','Creuser · '+Math.floor(S.dug)+' cm']
  txt('#goal',goal);txt('#hint',hint)
  save()
 }
@@ -71,6 +71,7 @@ function walk(points,label,action){
  auto={points,label,action};leg=0;orbit=0
 }
 function halt(){
+ releaseShovel()
  auto=null;digging=false;newSoil=false;save()
 }
 function zone(){
@@ -249,7 +250,7 @@ function settings(){
  option('Effets sonores',S.sound?'Activés':'Désactivés',()=>{S.sound=!S.sound;save();settings()})
  option('Qualité graphique',S.quality,()=>{S.quality=({Auto:'Éco','Éco':'Haute',Haute:'Auto'})[S.quality];save();resize();settings()})
  if(document.fullscreenEnabled)option('Plein écran',document.fullscreenElement?'Quitter':'Activer',()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen())
- article.insertAdjacentHTML('beforeend','<p><b>Comment jouer</b><br>Déplacez le joystick ou utilisez ZQSD, WASD ou les flèches. Faites glisser le décor pour tourner la caméra.</p><p>'+icon('run')+' Course · Maj　'+icon('hand')+' Récolte · E</p><p>'+icon('shovel')+' Creuser · Espace. Touchez la terre pour la retirer par petites touches ou maintenez le doigt pour creuser sur place. La pelle permet d’avancer en creusant. Touchez Pause pour vous arrêter. Dirigez avec le joystick ou la caméra. Faites glisser la pente vers le bas ou le haut. Au clavier, utilisez F pour la largeur et les flèches haut et bas pour la pente. Le bouton du nid guide la fourmi vers la surface. Pincez ou utilisez − et + pour régler le zoom. Touchez deux fois le décor pour recentrer. La carte montre vos tunnels, les chantiers orange et les cavités découvertes. Touchez un passage pour le rejoindre. Touchez Colonie pour bâtir et recruter.</p><p><b>Installer le jeu</b><br>Dans le menu du navigateur ou le menu Partager sur iPhone, choisissez « Sur l’écran d’accueil » ou « Installer ».</p>')
+ article.insertAdjacentHTML('beforeend','<p><b>Comment jouer</b><br>Déplacez le joystick ou utilisez ZQSD, WASD ou les flèches. Faites glisser le décor pour tourner la caméra.</p><p>'+icon('run')+' Course · Maj　'+icon('hand')+' Récolte · E</p><p>'+icon('shovel')+' Creuser · Espace. Touchez la terre pour la retirer par petites touches ou maintenez le doigt pour creuser sur place. Maintenez la pelle pour avancer en creusant. Glissez à gauche ou à droite pour tourner, vers le haut ou le bas pour incliner la vue. Ramenez le pouce au centre pour aller droit. Relâchez pour arrêter. Un appui bref lance le creusement automatique. Touchez Pause pour vous arrêter. Faites glisser la pente vers le bas ou le haut. Au clavier, utilisez F pour la largeur et les flèches haut et bas pour la pente. Le bouton du nid guide la fourmi vers la surface. Pincez ou utilisez − et + pour régler le zoom. Touchez deux fois le décor pour recentrer. La carte montre vos tunnels, les chantiers orange et les cavités découvertes. Touchez un passage pour le rejoindre. Touchez Colonie pour bâtir et recruter.</p><p><b>Installer le jeu</b><br>Dans le menu du navigateur ou le menu Partager sur iPhone, choisissez « Sur l’écran d’accueil » ou « Installer ».</p>')
  panel.scrollTop=savedScroll
 }
 $('#restore').onclick=()=>document.body.classList.remove('photo')
@@ -259,17 +260,54 @@ for(let b of ['#stock','#colony','#mission'])$(b).onclick=colony
 $('#target').onclick=()=>travel(queen,()=>say('Visez puis touchez la pelle'),'Vers la reine')
 let shovelPress=null
 const shovel=$('#dig')
-shovel.onpointerdown=e=>{
- if(e.button!==0||shovelPress)return
- shovel.setPointerCapture(e.pointerId)
- shovelPress={id:e.pointerId,time:e.timeStamp,started:!digging&&!auto}
- dig()
-}
-shovel.onlostpointercapture=e=>{
- if(shovelPress?.id!==e.pointerId)return
- if(shovelPress.started&&digging&&e.timeStamp-shovelPress.time>380)halt()
+function releaseShovel(){
+ if(!shovelPress)return
  shovelPress=null
+ shovel.classList.remove('steering')
+ shovel.style.removeProperty('--dx')
+ shovel.style.removeProperty('--dy')
 }
+shovel.onpointerdown=e=>{
+ if(e.button!==0||shovelPress||panel.open)return
+ if(auto){halt();return}
+ const started=!digging
+ if(started)dig()
+ if(!digging)return
+ shovel.setPointerCapture(e.pointerId)
+ // Anchor at the thumb, even when the press starts near the button edge.
+ shovelPress={id:e.pointerId,time:e.timeStamp,started,x:e.clientX,y:e.clientY,
+  radius:shovel.offsetWidth*.42,dx:0,dy:0,moved:false}
+ shovel.classList.add('steering')
+}
+shovel.onpointermove=e=>{
+ const p=shovelPress
+ if(p?.id!==e.pointerId)return
+ const x=e.clientX-p.x,y=e.clientY-p.y,d=hypot(x,y)
+ // Ignore resting thumb jitter. Ease into turns and cap the rate beyond the rim.
+ const amount=clamp((d-6)/(p.radius-6))
+ if(amount>0)p.moved=true
+ const speed=amount*(.4+.6*amount)/Math.max(d,1)
+ p.dx=x*speed;p.dy=y*speed
+ const travel=amount*65/Math.max(d,1)
+ shovel.style.setProperty('--dx',x*travel+'%')
+ shovel.style.setProperty('--dy',y*travel+'%')
+}
+function steerShovel(dt){
+ if(!shovelPress)return
+ const {dx,dy}=shovelPress
+ S.yaw-=dx*2.35*dt*S.sensitivity
+ S.tilt=tilt=clamp(tilt+dy*1.35*dt*S.sensitivity,-.44,.95)
+}
+shovel.onpointerup=e=>{
+ const p=shovelPress
+ if(p?.id!==e.pointerId)return
+ if(p.started&&!p.moved&&e.timeStamp-p.time<380)releaseShovel()
+ else halt()
+}
+shovel.onpointercancel=shovel.onlostpointercapture=e=>{
+ if(shovelPress?.id===e.pointerId)halt()
+}
+shovel.oncontextmenu=e=>e.preventDefault()
 shovel.onclick=e=>{if(e.detail===0&&!e.pointerType)dig()}
 $('#slope').oninput=e=>{setPitch(+e.target.value);S.slope=pitchDig}
 $('#flat').onclick=()=>{setPitch(0);S.slope=0}
@@ -281,7 +319,10 @@ widthLabel()
 $('#collect').onclick=()=>{halt();gather()}
 $('#sprint').onclick=()=>{run=!run;$('#sprint').classList.toggle('on',run);say(run?'Course activée':'Marche')}
 let jx=0,jz=0,keys={},joy=$('#joy'),pad
-function reset(){cancelTap();fingers.clear();keys={};pad=null;jx=jz=0;$('#stick').style.transform='none'}
+function reset(){
+ if(shovelPress)halt()
+ cancelTap();fingers.clear();keys={};pad=null;jx=jz=0;$('#stick').style.transform='none'
+}
 function stick(e){
  if(e.pointerId!==pad)return
  let b=joy.getBoundingClientRect(),x=e.clientX-b.x-b.width/2,z=e.clientY-b.y-b.height/2,k=b.width*.3,l=Math.max(k,hypot(x,z))
@@ -390,6 +431,7 @@ function breakthrough(){
  fall=.25
 }
 function stepPlayer(dt){
+ steerShovel(dt)
  let dx=jx+Number(!!(keys.d||keys.arrowright))-Number(!!(keys.q||keys.a||keys.arrowleft))
  let dz=jz+Number(!!(keys.s||!digging&&keys.arrowdown))-Number(!!(keys.w||keys.z||!digging&&keys.arrowup))
  let x=dx*cos(S.yaw)+dz*sin(S.yaw),z=dz*cos(S.yaw)-dx*sin(S.yaw)
@@ -530,10 +572,10 @@ function frame(dt){
  txt('#depth',Math.max(0,-S.y).toFixed(1).replace('.',',')+' cm')
  $('#task').hidden=!auto
  if(auto)txt('#task span',auto.label)
- let label=digging?'Pause':auto?'Arrêter':'Creuser'
+ let label=shovelPress?'Diriger':digging?'Pause':auto?'Arrêter':'Creuser'
  if($('#dig span').textContent!==label){
  txt('#dig span',label)
- $('#dig use').setAttribute('href',digging||auto?'#stop':'#shovel')
+ $('#dig use').setAttribute('href',shovelPress||(!digging&&!auto)?'#shovel':'#stop')
  }
  if(S.autoHarvest&&close&&!S.under&&!onRamp()&&!auto&&!digging)gather()
 }

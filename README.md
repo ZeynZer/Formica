@@ -9,7 +9,8 @@ Jeu 3D en français pour navigateur récent avec WebGL 2. La version prête à h
 ## Creuser
 
 - **Touchez la terre** pour en retirer un petit volume devant vous. Maintenez le doigt pour continuer au même endroit. En glissant, vous orientez la caméra. Pincez pour zoomer et touchez deux fois pour recentrer.
-- **Touchez la pelle** pour creuser en avançant. Appuyez à nouveau pour arrêter. Vous pouvez aussi maintenir la pelle puis la relâcher pour arrêter. Orientez la caméra ou le joystick pour tracer des virages. Une fois à l'arrêt, marchez dans un ancien tunnel et repartez dans une autre direction pour créer une branche.
+- **Maintenez la pelle** pour creuser en avançant. Glissez le pouce à gauche ou à droite pour tourner la caméra et la fourmi, vers le haut ou le bas pour incliner la vue. Plus vous écartez le pouce, plus la rotation est rapide. Revenez au centre pour continuer tout droit et relâchez pour arrêter.
+- **Appuyez brièvement sur la pelle** pour creuser en continu. Touchez **Pause** pour arrêter. Une fois à l'arrêt, marchez dans un ancien tunnel et repartez dans une autre direction pour créer une branche.
 - **Réglez la pente** avec le curseur. Vers la gauche, la fourmi descend jusqu’à la verticale. Vers la droite, elle remonte. Touchez **À plat** pour repartir à l’horizontale. Le bouton de largeur alterne entre trois diamètres.
 - Le creusement est gratuit. Vous pouvez partir de la clairière ou rejoindre la reine en touchant le repère du nid. Au-delà des limites de la clairière, le jeu maintient une couche de terre au-dessus des galeries.
 - En perçant une poche d’air, vous pouvez tomber dans un réseau naturel. Chaque découverte rapporte six unités de nectar. Touchez le bouton du nid pour revenir à la surface, ou choisissez un passage sur la carte.
